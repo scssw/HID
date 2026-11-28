@@ -51,8 +51,9 @@ class PreferencesVersion1Migration extends PreferencesMigrationStep
     if (sharedPreferences.getString("service-mode")
         case final String serviceMode) {
       final newMode = switch (serviceMode) {
-        "proxy" || "system-proxy" || "vpn" => serviceMode,
+        "system-proxy" || "vpn" => serviceMode,
         "vpn-service" => "vpn",
+        "proxy" => PlatformUtils.isDesktop ? "system-proxy" : "vpn",
         "systemProxy" => "system-proxy",
         "tun" => "vpn",
         _ => PlatformUtils.isDesktop ? "system-proxy" : "vpn",

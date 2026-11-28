@@ -54,7 +54,7 @@ class MissingPrivilegeDialog extends ConsumerWidget {
       if (Platform.isMacOS) {
         final cliPath = _resolveMacTunnelBinary();
         final script =
-            'do shell script "\'$cliPath\' tunnel install" with prompt "Hiddify 需要管理员权限安装并运行 VPN 隧道服务，请输入您的 macOS 登录密码：" with administrator privileges';
+            'do shell script "\'$cliPath\' tunnel install" with prompt "HID 需要管理员权限安装并运行 TUN 隧道服务，请输入您的 macOS 登录密码：" with administrator privileges';
         final res = await Process.run('osascript', ['-e', script]);
         if (res.exitCode != 0) {
           return false;
@@ -107,12 +107,12 @@ class MissingPrivilegeDialog extends ConsumerWidget {
       final cliPath = _resolveMacTunnelBinary();
       detailedExplanation =
           "macOS 系统机制说明：\n\n"
-          "1. VPN (TUN) 模式需要创建虚拟网卡 (utun) 并接管核心路由，这属于系统底层网络接口，需要 macOS 管理员权限安装后台网络隧道服务。\n\n"
-          "2. 点击下方【管理员授权】可直接输入密码授权安装并启动 VPN 隧道服务；授权完成后无需重启，直接点击连接即可。\n\n"
+          "1. TUN 模式需要创建虚拟网卡 (utun) 并接管核心路由，这属于系统底层网络接口，需要 macOS 管理员权限安装后台网络隧道服务。\n\n"
+          "2. 点击下方【管理员授权】可直接输入密码授权安装并启动 TUN 隧道服务；授权完成后无需重启，直接点击连接即可。\n\n"
           "您也可以使用终端命令运行：\nsudo \"$cliPath\" tunnel install";
     } else if (Platform.isLinux) {
       detailedExplanation =
-          "VPN (TUN) 模式需要创建虚拟网卡和核心路由表，需要 Root 权限。\n\n"
+          "TUN 模式需要创建虚拟网卡和核心路由表，需要 Root 权限。\n\n"
           "您可以点击下方【管理员授权并重启】或使用终端 sudo 运行。";
     }
 
@@ -210,7 +210,7 @@ class MissingPrivilegeDialog extends ConsumerWidget {
                 Navigator.of(context).pop();
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
-                    content: Text("管理员授权成功，VPN服务已就绪，请点击连接"),
+                    content: Text("管理员授权成功，TUN 服务已就绪，请点击连接"),
                     duration: Duration(seconds: 3),
                   ),
                 );

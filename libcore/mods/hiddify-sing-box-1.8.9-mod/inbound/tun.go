@@ -196,6 +196,14 @@ func (t *Tun) Start() error {
 	if err != nil {
 		return err
 	}
+	if starter, ok := tunInterface.(interface{ Start() error }); ok {
+		monitor.Start("starting tun interface")
+		err = starter.Start()
+		monitor.Finish()
+		if err != nil {
+			return err
+		}
+	}
 	t.logger.Info("started at ", t.tunOptions.Name)
 	return nil
 }

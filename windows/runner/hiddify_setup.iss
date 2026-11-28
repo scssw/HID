@@ -1,15 +1,15 @@
 [Setup]
 AppId={{6L903538-42B1-4596-G479-BJ779F21A65D}
-AppName=Hiddify
+AppName=HID
 AppVersion=3.0.8
-AppPublisher=Hiddify
+AppPublisher=HID
 AppPublisherURL=https://github.com/hiddify/hiddify-next
 AppSupportURL=https://github.com/hiddify/hiddify-next
 AppUpdatesURL=https://github.com/hiddify/hiddify-next
-DefaultDirName={autopf64}\Hiddify
+DefaultDirName={autopf64}\HID
 DisableProgramGroupPage=yes
 OutputDir=..\..\out
-OutputBaseFilename=Hiddify-Windows-Setup-x64
+OutputBaseFilename=HID-Windows-Setup-x64
 Compression=lzma2/max
 SolidCompression=yes
 SetupIconFile=resources\app_icon.ico
@@ -25,24 +25,25 @@ Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.i
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
-Name: "launchAtStartup"; Description: "Auto Start Hiddify"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "launchAtStartup"; Description: "Auto Start HID"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
 Source: "..\..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\Hiddify"; Filename: "{app}\Hiddify.exe"
-Name: "{autodesktop}\Hiddify"; Filename: "{app}\Hiddify.exe"; Tasks: desktopicon
-Name: "{userstartup}\Hiddify"; Filename: "{app}\Hiddify.exe"; WorkingDir: "{app}"; Tasks: launchAtStartup
+Name: "{autoprograms}\HID"; Filename: "{app}\HID.exe"
+Name: "{autodesktop}\HID"; Filename: "{app}\HID.exe"; Tasks: desktopicon
+Name: "{userstartup}\HID"; Filename: "{app}\HID.exe"; WorkingDir: "{app}"; Tasks: launchAtStartup
 
 [Run]
-Filename: "{app}\Hiddify.exe"; Description: "{cm:LaunchProgram,Hiddify}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\HID.exe"; Description: "{cm:LaunchProgram,HID}"; Flags: nowait postinstall skipifsilent
 
 [Code]
 function InitializeSetup(): Boolean;
 var
   ResultCode: Integer;
 begin
+  Exec('taskkill', '/F /IM HID.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill', '/F /IM Hiddify.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Result := True;
 end;

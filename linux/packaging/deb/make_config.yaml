@@ -1,4 +1,4 @@
-display_name: Hiddify
+display_name: HID
 package_name: hiddify
 maintainer:
   name: hiddify
@@ -25,7 +25,7 @@ keywords:
   - Psiphon
   - OpenVPN
 
-generic_name: Hiddify
+generic_name: HID
 
 categories:
   - Network

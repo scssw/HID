@@ -1,6 +1,6 @@
 {
   "general": {
-    "appTitle": "هیدیفای",
+    "appTitle": "HID",
     "reset": "ڕێکخستنەوە",
     "toggle": {
       "enabled": "چالاک",
@@ -335,13 +335,13 @@
     "serviceModes": {
       "proxy": "تەنها خزمەتگوزاری پرۆکسی",
       "systemProxy": "ڕێکخستنی پرۆکسی سیستەم",
-      "tun": "VPN",
+      "tun": "TUN Mode",
       "tunService": "خزمەتگوزاری VPN"
     },
     "shortServiceModes": {
       "proxy": "پرۆکسی",
       "systemProxy": "پرۆکسی سیستەم",
-      "tun": "VPN",
+      "tun": "TUN Mode",
       "tunService": "خزمەتگوزاری VPN"
     },
     "section": {

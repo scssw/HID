@@ -861,6 +861,26 @@ func setRoutingOptions(options *option.Options, opt *HiddifyOptions) {
 
 	}
 
+	if opt.EnableTun && runtime.GOOS == "windows" {
+		ncsiDomains := []string{
+			"www.msftconnecttest.com",
+			"dns.msftncsi.com",
+			"www.msftncsi.com",
+			"ipv6.msftconnecttest.com",
+		}
+		dnsRules = append(dnsRules, option.DefaultDNSRule{
+			Domain: ncsiDomains,
+			Server: DNSDirectTag,
+		})
+		routeRules = append(routeRules, option.Rule{
+			Type: C.RuleTypeDefault,
+			DefaultOptions: option.DefaultRule{
+				Domain:   ncsiDomains,
+				Outbound: OutboundDirectTag,
+			},
+		})
+	}
+
 	routeRules = append(routeRules, option.Rule{
 		Type: C.RuleTypeDefault,
 		DefaultOptions: option.DefaultRule{

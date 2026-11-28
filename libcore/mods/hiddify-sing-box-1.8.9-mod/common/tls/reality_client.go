@@ -17,21 +17,25 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	mRand "math/rand"
 	"net"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unsafe"
 
 	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing/common"
 	"github.com/sagernet/sing/common/debug"
 	E "github.com/sagernet/sing/common/exceptions"
 	aTLS "github.com/sagernet/sing/common/tls"
-	utls "github.com/sagernet/utls"
+	utls "github.com/metacubex/utls"
 
 	"golang.org/x/crypto/hkdf"
 	"golang.org/x/net/http2"
@@ -40,9 +44,10 @@ import (
 var _ ConfigCompat = (*RealityClientConfig)(nil)
 
 type RealityClientConfig struct {
-	uClient   *UTLSClientConfig
-	publicKey []byte
-	shortID   [8]byte
+	uClient       *UTLSClientConfig
+	publicKey     []byte
+	shortID       [8]byte
+	preferNoMLKEM *atomic.Bool
 }
 
 func NewRealityClient(ctx context.Context, serverAddress string, options option.OutboundTLSOptions) (*RealityClientConfig, error) {
@@ -70,7 +75,12 @@ func NewRealityClient(ctx context.Context, serverAddress string, options option.
 	if decodedLen > 8 {
 		return nil, E.New("invalid short_id")
 	}
-	return &RealityClientConfig{uClient, publicKey, shortID}, nil
+	return &RealityClientConfig{
+		uClient:       uClient,
+		publicKey:     publicKey,
+		shortID:       shortID,
+		preferNoMLKEM: new(atomic.Bool),
+	}, nil
 }
 
 func (e *RealityClientConfig) ServerName() string {
@@ -98,28 +108,223 @@ func (e *RealityClientConfig) Client(conn net.Conn) (Conn, error) {
 }
 
 func (e *RealityClientConfig) ClientHandshake(ctx context.Context, conn net.Conn) (aTLS.Conn, error) {
-	verifier := &realityVerifier{
-		serverName: e.uClient.ServerName(),
+	useMLKEM := true
+	if e.preferNoMLKEM != nil {
+		useMLKEM = !e.preferNoMLKEM.Load()
 	}
-	uConfig := e.uClient.config.Clone()
-	uConfig.InsecureSkipVerify = true
-	uConfig.SessionTicketsDisabled = true
-	uConfig.VerifyPeerCertificate = verifier.VerifyPeerCertificate
-	uConn := utls.UClient(conn, uConfig, e.uClient.id)
-	verifier.UConn = uConn
-	err := uConn.BuildHandshakeState()
-	if err != nil {
-		return nil, err
+	return e.clientHandshakeWithMLKEM(ctx, conn, useMLKEM)
+}
+
+func (e *RealityClientConfig) preferNoMLKEMState() *atomic.Bool {
+	return e.preferNoMLKEM
+}
+
+func (e *RealityClientConfig) isRealityVerificationFailed(err error) bool {
+	return errors.Is(err, ErrRealityVerificationFailed) ||
+		errors.Is(err, io.EOF) ||
+		errors.Is(err, io.ErrUnexpectedEOF)
+}
+
+func isRandomizedClientHelloID(id utls.ClientHelloID) bool {
+	return id.Client == utls.HelloRandomized.Client ||
+		id.Client == utls.HelloRandomizedALPN.Client ||
+		id.Client == utls.HelloRandomizedNoALPN.Client
+}
+
+func hasOrderedMLKEMExtensions(extensions []utls.TLSExtension) bool {
+	hasCurvesMLKEM := false
+	hasKeyShareMLKEM := false
+	for _, extension := range extensions {
+		if ce, ok := extension.(*utls.SupportedCurvesExtension); ok {
+			mlkemIdx := slices.Index(ce.Curves, utls.X25519MLKEM768)
+			if mlkemIdx < 0 {
+				return false
+			}
+			x25519Idx := slices.Index(ce.Curves, utls.X25519)
+			if x25519Idx >= 0 && mlkemIdx > x25519Idx {
+				return false
+			}
+			hasCurvesMLKEM = true
+		}
+		if ks, ok := extension.(*utls.KeyShareExtension); ok {
+			mlkemIdx := slices.IndexFunc(ks.KeyShares, func(share utls.KeyShare) bool {
+				return share.Group == utls.X25519MLKEM768
+			})
+			if mlkemIdx < 0 {
+				return false
+			}
+			x25519Idx := slices.IndexFunc(ks.KeyShares, func(share utls.KeyShare) bool {
+				return share.Group == utls.X25519
+			})
+			if x25519Idx >= 0 && mlkemIdx > x25519Idx {
+				return false
+			}
+			hasKeyShareMLKEM = true
+		}
+	}
+	return hasCurvesMLKEM && hasKeyShareMLKEM
+}
+
+func ensureMLKEMInExtensions(extensions []utls.TLSExtension, nextProtos []string) {
+	for _, extension := range extensions {
+		switch ext := extension.(type) {
+		case *utls.SupportedCurvesExtension:
+			ext.Curves = common.Filter(ext.Curves, func(curveID utls.CurveID) bool {
+				return curveID != utls.X25519MLKEM768
+			})
+			insertIdx := slices.Index(ext.Curves, utls.X25519)
+			if insertIdx < 0 {
+				insertIdx = 0
+				for insertIdx < len(ext.Curves) && (ext.Curves[insertIdx]&0x0f0f) == 0x0a0a {
+					insertIdx++
+				}
+			}
+			ext.Curves = slices.Insert(ext.Curves, insertIdx, utls.X25519MLKEM768)
+		case *utls.KeyShareExtension:
+			ext.KeyShares = common.Filter(ext.KeyShares, func(share utls.KeyShare) bool {
+				return share.Group != utls.X25519MLKEM768
+			})
+			insertIdx := slices.IndexFunc(ext.KeyShares, func(share utls.KeyShare) bool {
+				return share.Group == utls.X25519
+			})
+			if insertIdx < 0 {
+				insertIdx = 0
+				for insertIdx < len(ext.KeyShares) && (uint16(ext.KeyShares[insertIdx].Group)&0x0f0f) == 0x0a0a {
+					insertIdx++
+				}
+			}
+			ext.KeyShares = slices.Insert(ext.KeyShares, insertIdx, utls.KeyShare{Group: utls.X25519MLKEM768})
+		case *utls.ALPNExtension:
+			if len(nextProtos) > 0 {
+				ext.AlpnProtocols = nextProtos
+			}
+		}
+	}
+}
+
+func stripMLKEMFromExtensions(extensions []utls.TLSExtension, nextProtos []string) {
+	for _, extension := range extensions {
+		switch ext := extension.(type) {
+		case *utls.SupportedCurvesExtension:
+			ext.Curves = common.Filter(ext.Curves, func(curveID utls.CurveID) bool {
+				return curveID != utls.X25519MLKEM768
+			})
+			if !slices.Contains(ext.Curves, utls.X25519) {
+				insertIdx := 0
+				for insertIdx < len(ext.Curves) && (ext.Curves[insertIdx]&0x0f0f) == 0x0a0a {
+					insertIdx++
+				}
+				ext.Curves = slices.Insert(ext.Curves, insertIdx, utls.X25519)
+			}
+		case *utls.KeyShareExtension:
+			ext.KeyShares = common.Filter(ext.KeyShares, func(share utls.KeyShare) bool {
+				return share.Group != utls.X25519MLKEM768
+			})
+			hasNonGrease := slices.ContainsFunc(ext.KeyShares, func(share utls.KeyShare) bool {
+				return (uint16(share.Group) & 0x0f0f) != 0x0a0a
+			})
+			if !hasNonGrease {
+				ext.KeyShares = append(ext.KeyShares, utls.KeyShare{Group: utls.X25519})
+			}
+		case *utls.ALPNExtension:
+			if len(nextProtos) > 0 {
+				ext.AlpnProtocols = nextProtos
+			}
+		}
+	}
+}
+
+func prepareRealityUConn(conn net.Conn, uConfig *utls.Config, id utls.ClientHelloID, useMLKEM bool) (*utls.UConn, error) {
+	if id == utls.HelloCustom {
+		return nil, E.New("custom uTLS fingerprint is unsupported in reality")
 	}
 
-	if len(uConfig.NextProtos) > 0 {
+	if !isRandomizedClientHelloID(id) && id != utls.HelloGolang {
+		spec, err := utls.UTLSIdToSpec(id)
+		if err != nil {
+			return nil, err
+		}
+		if useMLKEM {
+			ensureMLKEMInExtensions(spec.Extensions, uConfig.NextProtos)
+		} else {
+			stripMLKEMFromExtensions(spec.Extensions, uConfig.NextProtos)
+		}
+		uConn := utls.UClient(conn, uConfig, utls.HelloCustom)
+		if err := uConn.ApplyPreset(&spec); err != nil {
+			return nil, err
+		}
+		if err := uConn.BuildHandshakeState(); err != nil {
+			return nil, err
+		}
+		return uConn, nil
+	}
+
+	uConn := utls.UClient(conn, uConfig, id)
+	if err := uConn.BuildHandshakeState(); err != nil {
+		return nil, err
+	}
+	if useMLKEM && !hasOrderedMLKEMExtensions(uConn.Extensions) {
+		hello := uConn.HandshakeState.Hello
+		spec := utls.ClientHelloSpec{
+			TLSVersMin:         utls.VersionTLS12,
+			TLSVersMax:         utls.VersionTLS13,
+			CipherSuites:       slices.Clone(hello.CipherSuites),
+			CompressionMethods: slices.Clone(hello.CompressionMethods),
+			Extensions:         slices.Clone(uConn.Extensions),
+		}
+		for _, ext := range spec.Extensions {
+			if ks, ok := ext.(*utls.KeyShareExtension); ok {
+				for i := range ks.KeyShares {
+					if (uint16(ks.KeyShares[i].Group) & 0x0f0f) != 0x0a0a {
+						ks.KeyShares[i].Data = nil
+					}
+				}
+			}
+		}
+		ensureMLKEMInExtensions(spec.Extensions, uConfig.NextProtos)
+		uConn = utls.UClient(conn, uConfig, utls.HelloCustom)
+		if err := uConn.ApplyPreset(&spec); err != nil {
+			return nil, err
+		}
+		if err := uConn.BuildHandshakeState(); err != nil {
+			return nil, err
+		}
+		return uConn, nil
+	}
+
+	if !useMLKEM {
+		stripMLKEMFromExtensions(uConn.Extensions, uConfig.NextProtos)
+		if err := uConn.BuildHandshakeState(); err != nil {
+			return nil, err
+		}
+	} else if len(uConfig.NextProtos) > 0 {
 		for _, extension := range uConn.Extensions {
 			if alpnExtension, isALPN := extension.(*utls.ALPNExtension); isALPN {
 				alpnExtension.AlpnProtocols = uConfig.NextProtos
 				break
 			}
 		}
+		if err := uConn.BuildHandshakeState(); err != nil {
+			return nil, err
+		}
 	}
+	return uConn, nil
+}
+
+func (e *RealityClientConfig) clientHandshakeWithMLKEM(ctx context.Context, conn net.Conn, useMLKEM bool) (aTLS.Conn, error) {
+	uConfig := e.uClient.config.Clone()
+	verifier := &realityVerifier{
+		serverName: e.uClient.ServerName(),
+		rootCAs:    uConfig.RootCAs,
+	}
+	uConfig.InsecureSkipVerify = true
+	uConfig.SessionTicketsDisabled = true
+	uConfig.VerifyPeerCertificate = verifier.VerifyPeerCertificate
+	uConn, err := prepareRealityUConn(conn, uConfig, e.uClient.id, useMLKEM)
+	if err != nil {
+		return nil, err
+	}
+	verifier.UConn = uConn
 
 	hello := uConn.HandshakeState.Hello
 	hello.SessionId = make([]byte, 32)
@@ -145,7 +350,14 @@ func (e *RealityClientConfig) ClientHandshake(ctx context.Context, conn net.Conn
 	if err != nil {
 		return nil, err
 	}
-	ecdheKey := uConn.HandshakeState.State13.EcdheKey
+	keyShareKeys := uConn.HandshakeState.State13.KeyShareKeys
+	if keyShareKeys == nil {
+		return nil, E.New("nil KeyShareKeys")
+	}
+	ecdheKey := keyShareKeys.Ecdhe
+	if ecdheKey == nil {
+		ecdheKey = keyShareKeys.MlkemEcdhe
+	}
 	if ecdheKey == nil {
 		return nil, E.New("nil ecdhe_key")
 	}
@@ -181,7 +393,7 @@ func (e *RealityClientConfig) ClientHandshake(ctx context.Context, conn net.Conn
 
 	if !verifier.verified {
 		go realityClientFallback(uConn, e.uClient.ServerName(), e.uClient.id)
-		return nil, E.New("reality verification failed")
+		return nil, errors.Join(ErrRealityVerificationFailed)
 	}
 
 	return &utlsConnWrapper{uConn}, nil
@@ -213,15 +425,17 @@ func (e *RealityClientConfig) SetSessionIDGenerator(generator func(clientHello [
 
 func (e *RealityClientConfig) Clone() Config {
 	return &RealityClientConfig{
-		e.uClient.Clone().(*UTLSClientConfig),
-		e.publicKey,
-		e.shortID,
+		uClient:       e.uClient.Clone().(*UTLSClientConfig),
+		publicKey:     e.publicKey,
+		shortID:       e.shortID,
+		preferNoMLKEM: e.preferNoMLKEM,
 	}
 }
 
 type realityVerifier struct {
 	*utls.UConn
 	serverName string
+	rootCAs    *x509.CertPool
 	authKey    []byte
 	verified   bool
 }
@@ -229,6 +443,9 @@ type realityVerifier struct {
 func (c *realityVerifier) VerifyPeerCertificate(rawCerts [][]byte, verifiedChains [][]*x509.Certificate) error {
 	p, _ := reflect.TypeOf(c.Conn).Elem().FieldByName("peerCertificates")
 	certs := *(*([]*x509.Certificate))(unsafe.Pointer(uintptr(unsafe.Pointer(c.Conn)) + p.Offset))
+	if len(certs) == 0 {
+		return E.New("empty peer certificates")
+	}
 	if pub, ok := certs[0].PublicKey.(ed25519.PublicKey); ok {
 		h := hmac.New(sha512.New, c.authKey)
 		h.Write(pub)
@@ -239,6 +456,7 @@ func (c *realityVerifier) VerifyPeerCertificate(rawCerts [][]byte, verifiedChain
 	}
 	opts := x509.VerifyOptions{
 		DNSName:       c.serverName,
+		Roots:         c.rootCAs,
 		Intermediates: x509.NewCertPool(),
 	}
 	for _, cert := range certs[1:] {

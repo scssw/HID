@@ -45,11 +45,15 @@ ios: lib_install
 
 
 webui:
-	-curl -L -o webui.zip  https://github.com/hiddify/Yacd-meta/archive/gh-pages.zip 
-	-unzip -d ./ -q webui.zip
-	-rm webui.zip
-	-rm -rf bin/webui
-	-mv Yacd-meta-gh-pages bin/webui
+	@if curl -fsSL --connect-timeout 10 --retry 2 -o webui.zip https://github.com/hiddify/Yacd-meta/archive/gh-pages.zip && unzip -d ./ -q webui.zip && [ -d Yacd-meta-gh-pages ]; then \
+		rm -f webui.zip; \
+		rm -rf $(BINDIR)/webui; \
+		mv Yacd-meta-gh-pages $(BINDIR)/webui; \
+	else \
+		rm -f webui.zip; \
+		echo "Warning: failed to download webui, keeping existing $(BINDIR)/webui"; \
+		if [ ! -d $(BINDIR)/webui ] && [ -d wrt/files/webui ]; then cp -r wrt/files/webui $(BINDIR)/webui; fi; \
+	fi
 
 .PHONY: build
 windows-core:

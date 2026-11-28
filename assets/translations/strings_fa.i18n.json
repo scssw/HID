@@ -1,6 +1,6 @@
 {
   "general": {
-    "appTitle": "هیدیفای",
+    "appTitle": "HID",
     "reset": "بازنشانی",
     "toggle": {
       "enabled": "فعال",
@@ -339,13 +339,13 @@
     "serviceModes": {
       "proxy": "تنها سرویس پروکسی",
       "systemProxy": "تنظیم پروکسی سیستم",
-      "tun": "VPN",
+      "tun": "TUN Mode",
       "tunService": "سرویس VPN"
     },
     "shortServiceModes": {
       "proxy": "پروکسی",
       "systemProxy": "پروکسی سیستم",
-      "tun": "VPN",
+      "tun": "TUN Mode",
       "tunService": "سرویس VPN"
     },
     "section": {

@@ -79,15 +79,15 @@ func NewClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, opt
 }
 
 func (c *Client) DialContext(ctx context.Context) (net.Conn, error) {
-	conn, err := c.dialer.DialContext(ctx, N.NetworkTCP, c.serverAddr)
+	var conn net.Conn
+	var err error
+	if c.tlsConfig != nil {
+		conn, err = tls.DialHandshake(ctx, c.dialer, c.serverAddr, c.tlsConfig)
+	} else {
+		conn, err = c.dialer.DialContext(ctx, N.NetworkTCP, c.serverAddr)
+	}
 	if err != nil {
 		return nil, err
-	}
-	if c.tlsConfig != nil {
-		conn, err = tls.ClientHandshake(ctx, conn, c.tlsConfig)
-		if err != nil {
-			return nil, err
-		}
 	}
 	request := &http.Request{
 		Method: http.MethodGet,

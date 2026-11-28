@@ -121,6 +121,8 @@ func makeTunnelConfig(Ipv6 bool, ServerPort int32, StrictRoute bool, EndpointInd
 			},
 			{
 			  "process_name": [
+				"HID.exe",
+				"HID",
 				"Hiddify.exe",
 				"Hiddify",
 				"HiddifyNext",

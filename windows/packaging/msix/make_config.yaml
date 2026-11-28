@@ -1,5 +1,5 @@
-display_name: Hiddify
-publisher_display_name: Hiddify
+display_name: HID
+publisher_display_name: HID
 identity_name: Hiddify.HiddifyNext
 msix_version: 3.0.19.0
 logo_path: windows\runner\resources\app_icon.ico

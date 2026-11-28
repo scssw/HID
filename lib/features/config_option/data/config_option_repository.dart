@@ -30,6 +30,7 @@ abstract class ConfigOptions {
     ServiceMode.defaultMode,
     mapFrom: (value) {
       if (value == "vpn-service") return ServiceMode.tun;
+      if (value == "proxy") return ServiceMode.defaultMode;
       return ServiceMode.choices.firstWhere(
         (e) => e.key == value,
         orElse: () => ServiceMode.defaultMode,

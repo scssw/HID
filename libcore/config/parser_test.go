@@ -114,3 +114,28 @@ func TestBuildConfigSimulation(t *testing.T) {
 	}
 	t.Logf("Generated Config:\n%s", res)
 }
+
+func TestBuildConfigTunNCSI(t *testing.T) {
+	vmessLink := "vmess://eyJhZGQiOiIxLjEuMS4xIiwiYWlkIjowLCJob3N0IjoiIiwiaWQiOiIwYzA5MTdmNC04NGYwLTRkN2ItOTUwZi03Njc5N2FjYzE2YTciLCJuZXQiOiJ0Y3AiLCJwYXRoIjoiIiwicG9ydCI6NDQzLCJwcyI6InRlc3Qtdm1lc3MiLCJzY3kiOiJhdXRvIiwic25pIjoiIiwidGxzIjoiIiwidHlwZSI6Im5vbmUiLCJ2IjoyfQ=="
+	out, err := ParseConfigContent(vmessLink, true, nil, false)
+	if err != nil {
+		t.Fatalf("ParseConfigContent failed: %v", err)
+	}
+	var opt option.Options
+	if err := opt.UnmarshalJSON(out); err != nil {
+		t.Fatalf("UnmarshalJSON failed: %v", err)
+	}
+
+	hOptions := *DefaultHiddifyOptions()
+	hOptions.Region = "cn"
+	hOptions.InboundOptions.EnableTun = true
+	hOptions.DNSOptions.EnableDNSRouting = true
+
+	res, err := BuildConfigJson(hOptions, opt)
+	if err != nil {
+		t.Fatalf("BuildConfigJson failed: %v", err)
+	}
+	if !strings.Contains(res, "www.msftconnecttest.com") || !strings.Contains(res, "dns.msftncsi.com") {
+		t.Fatalf("expected Windows NCSI domains in generated config, got:\n%s", res)
+	}
+}

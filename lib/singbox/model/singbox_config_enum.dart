@@ -20,10 +20,10 @@ enum ServiceMode {
   /// supported service mode based on platform, use this instead of [values] in UI
   static List<ServiceMode> get choices {
     if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
-      return [proxy, systemProxy, tun];
+      return [systemProxy, tun];
     }
     // mobile
-    return [proxy, tun];
+    return [tun];
   }
 
   bool get isExperimental => false;
