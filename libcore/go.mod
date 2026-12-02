@@ -168,3 +168,5 @@ replace github.com/bepass-org/warp-plus => github.com/hiddify/warp-plus v0.0.0-2
 replace github.com/hiddify/ray2sing => ./mods/ray2sing-1.8.9-mod
 
 replace github.com/sagernet/sing-tun => ./mods/sing-tun
+
+replace github.com/sagernet/sing-vmess => ./mods/sing-vmess

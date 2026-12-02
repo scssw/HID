@@ -55,7 +55,7 @@ abstract class ConfigOptions {
   );
   static final logLevel = PreferencesNotifier.create<LogLevel, String>(
     "log-level",
-    LogLevel.info,
+    LogLevel.warn,
     mapFrom: LogLevel.values.byName,
     mapTo: (value) => value.name,
   );
@@ -492,7 +492,7 @@ abstract class ConfigOptions {
         blockAds: ref.watch(blockAds),
         useXrayCoreWhenPossible: ref.watch(useXrayCoreWhenPossible),
         executeConfigAsIs: false,
-        logLevel: ref.watch(logLevel) == LogLevel.warn ? LogLevel.info : ref.watch(logLevel),
+        logLevel: ref.watch(logLevel),
         resolveDestination: ref.watch(resolveDestination),
         ipv6Mode: ref.watch(ipv6Mode),
         remoteDnsAddress: ref.watch(remoteDnsAddress),

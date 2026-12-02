@@ -395,9 +395,11 @@ class FFISingboxService with InfraLogger implements SingboxService {
 
   final _logBuffer = <String>[];
   int _logFilePosition = 0;
+  String? _lastLogFilePath;
 
   @override
   Stream<List<String>> watchLogs(String path) async* {
+    _lastLogFilePath = path;
     yield await _readLogFile(File(path));
     yield* Watcher(path, pollingDelay: const Duration(seconds: 1)).events.asyncMap((event) async {
       if (event.type == ChangeType.MODIFY) {
@@ -409,20 +411,26 @@ class FFISingboxService with InfraLogger implements SingboxService {
 
   @override
   TaskEither<String, Unit> clearLogs() {
-    return TaskEither(
-      () => CombineWorker().execute(
-        () {
-          _logBuffer.clear();
-          return right(unit);
-        },
-      ),
-    );
+    return TaskEither(() async {
+      _logBuffer.clear();
+      if (_lastLogFilePath != null) {
+        final file = File(_lastLogFilePath!);
+        _logFilePosition = file.existsSync() ? file.lengthSync() : 0;
+      }
+      return right(unit);
+    });
   }
 
   Future<List<String>> _readLogFile(File file) async {
-    if (_logFilePosition == 0 && file.lengthSync() == 0) return [];
+    if (!file.existsSync()) return _logBuffer;
+    final fileLength = file.lengthSync();
+    if (fileLength < _logFilePosition) {
+      _logFilePosition = 0;
+      _logBuffer.clear();
+    }
+    if (fileLength == _logFilePosition) return _logBuffer;
     final content = await file.openRead(_logFilePosition).transform(utf8.decoder).join();
-    _logFilePosition = file.lengthSync();
+    _logFilePosition = fileLength;
     final lines = const LineSplitter().convert(content);
     if (lines.length > 300) {
       lines.removeRange(0, lines.length - 300);

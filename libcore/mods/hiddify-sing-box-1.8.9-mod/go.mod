@@ -137,3 +137,5 @@ replace github.com/sagernet/wireguard-go => github.com/hiddify/wireguard-go v0.0
 replace github.com/xtls/xray-core => github.com/hiddify/xray-core v0.0.0-20240902024714-0fcb0895bb4b
 
 replace github.com/sagernet/sing-tun => ../sing-tun
+
+replace github.com/sagernet/sing-vmess => ../sing-vmess

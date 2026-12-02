@@ -102,7 +102,7 @@ class ProxiesOverviewNotifier extends _$ProxiesOverviewNotifier with AppLogger {
 
             final ai = a.urlTestDelay;
             final bi = b.urlTestDelay;
-            if (ai == 0 && bi == 0) return -1;
+            if (ai == 0 && bi == 0) return 0;
             if (ai == 0 && bi > 0) return 1;
             if (ai > 0 && bi == 0) return -1;
             return ai.compareTo(bi);

@@ -1,6 +1,9 @@
 name: Build & Release (macOS)
 
 on:
+  push:
+    tags:
+      - "v*"
   workflow_dispatch:
     inputs:
       tag_name:

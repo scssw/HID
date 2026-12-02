@@ -15,7 +15,7 @@ enum LogLevel {
   panic;
 
   /// [LogLevel] selectable by user as preference
-  static List<LogLevel> get choices => values.takeFirst(4);
+  static List<LogLevel> get choices => values.takeFirst(5);
 
   Color? get color => switch (this) {
         trace => Colors.lightBlueAccent,
