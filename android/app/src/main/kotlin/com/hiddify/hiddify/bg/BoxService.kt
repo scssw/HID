@@ -169,8 +169,16 @@ class BoxService(
                 return
             }
 
-            if (Settings.debugMode) {
-                File(workingDir, "current-config.json").writeText(content)
+            runCatching {
+                val targetFile = File(workingDir, "current-config.json")
+                val tmpFile = File(workingDir, "current-config.json.tmp")
+                tmpFile.writeText(content)
+                if (!tmpFile.renameTo(targetFile)) {
+                    targetFile.writeText(content)
+                    tmpFile.delete()
+                }
+            }.onFailure {
+                Log.w(TAG, "failed to write current-config.json", it)
             }
 
             withContext(Dispatchers.Main) {

@@ -57,6 +57,7 @@ object DefaultNetworkMonitor {
                     continue
                 }
                 listener.updateDefaultInterface(interfaceName, interfaceIndex)
+                break
             }
         } else {
             listener.updateDefaultInterface("", -1)

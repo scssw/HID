@@ -225,6 +225,9 @@ class ConnectionTopologyNotifier extends StateNotifier<ConnectionTopologyState> 
       final isConnecting = connStatus is Connecting;
 
       if (!isConnected && !isConnecting) {
+        _cachedController = null;
+        _cachedSecret = null;
+        _lastConfigCheck = DateTime.fromMillisecondsSinceEpoch(0);
         if (state.aggregate.total > 0 || _visitedSites.isNotEmpty) {
           _visitedSites.clear();
           _seenConnectionIds.clear();
@@ -269,7 +272,13 @@ class ConnectionTopologyNotifier extends StateNotifier<ConnectionTopologyState> 
             final exp = configJson['experimental'] as Map<String, dynamic>?;
             final clashApi = exp?['clash_api'] as Map<String, dynamic>?;
             if (clashApi != null) {
-              _cachedController = clashApi['external_controller'] as String? ?? '127.0.0.1:16756';
+              var ctrl = (clashApi['external_controller'] as String? ?? '127.0.0.1:16756').trim();
+              if (ctrl.startsWith(':')) {
+                ctrl = '127.0.0.1$ctrl';
+              } else if (ctrl.startsWith('0.0.0.0:')) {
+                ctrl = '127.0.0.1:${ctrl.substring('0.0.0.0:'.length)}';
+              }
+              _cachedController = ctrl;
               _cachedSecret = clashApi['secret'] as String? ?? '';
             }
           } catch (_) {}
@@ -428,7 +437,8 @@ class ConnectionTopologyNotifier extends StateNotifier<ConnectionTopologyState> 
             }
           }
         } catch (_) {
-          // Clash API poll skipped
+          // Force re-reading current-config.json on next poll (e.g. rotated secret after reload)
+          _lastConfigCheck = DateTime.fromMillisecondsSinceEpoch(0);
         }
       }
 
