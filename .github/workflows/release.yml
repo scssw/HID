@@ -182,6 +182,10 @@ jobs:
             - **macOS**: DMG (Universal: Apple Silicon & Intel)
 
             ### What's New:
+            - **Unified Delay (统一延迟) & URLTest Accuracy Optimization**:
+              - Implemented Clash/Mihomo-style Unified Delay in `common/urltest`: excludes DNS & proxy handshake overhead uniformly across all protocols (AnyTLS, SSR, VLESS, VMess, Trojan, SS, Hysteria2, TUIC) and measures pure 1-RTT over keep-alive with automatic Pass-1 fallback so working nodes are never missed
+              - Fixed `libbox` `handleURLTest` ignoring user-configured `ConnectionTestUrl` and missing per-node timeouts; increased concurrency to 16 and timeout to 8s, syncing `auto` group selection after manual tests
+              - Removed `http://` URL override in Clash API proxy delay endpoint
             - **AnyTLS Crash & Concurrency Stability Fix**:
               - Fixed nil-pointer dereference (`0xc0000005` / `SIGSEGV`) in AnyTLS `DialOut` when TLS handshake fails (e.g., SNI/certificate mismatch or reset during URLTest) by switching to `tls.DialHandshake`
               - Fixed data races in AnyTLS session management (`Stream.dieErr`, `Session.peerVersion`, `Stream.dieHook`, `Session.buffering`, and idle session pool reuse)

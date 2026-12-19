@@ -1,6 +1,7 @@
 package libbox
 
 import (
+	"context"
 	"encoding/binary"
 	"net"
 	"time"
@@ -54,6 +55,16 @@ func (s *CommandServer) handleURLTest(conn net.Conn) error {
 		go urlTest.CheckOutbounds()
 	} else {
 		historyStorage := service.PtrFromContext[urltest.HistoryStorage](serviceNow.ctx)
+		testLink := ""
+		var nestedURLTests []*outbound.URLTest
+		for _, candidate := range serviceNow.instance.Router().Outbounds() {
+			if ut, ok := candidate.(*outbound.URLTest); ok {
+				nestedURLTests = append(nestedURLTests, ut)
+				if testLink == "" && ut.Link() != "" {
+					testLink = ut.Link()
+				}
+			}
+		}
 		outbounds := common.Filter(common.Map(outboundGroup.All(), func(it string) adapter.Outbound {
 			itOutbound, _ := serviceNow.instance.Router().Outbound(it)
 			return itOutbound
@@ -67,25 +78,30 @@ func (s *CommandServer) handleURLTest(conn net.Conn) error {
 			}
 			return true
 		})
-		b, _ := batch.New(serviceNow.ctx, batch.WithConcurrencyNum[any](10))
-		for _, detour := range outbounds {
-			outboundToTest := detour
-			outboundTag := outboundToTest.Tag()
-			b.Go(outboundTag, func() (any, error) {
-				t, err := urltest.URLTest(serviceNow.ctx, "", outboundToTest)
-				if err != nil {
-					// historyStorage.DeleteURLTestHistory(outboundTag)
-					t = 65535
-				} else {
-				}
-				historyStorage.StoreURLTestHistory(outboundTag, &urltest.History{
-					Time:  time.Now(),
-					Delay: t,
+		go func() {
+			b, _ := batch.New(serviceNow.ctx, batch.WithConcurrencyNum[any](16))
+			for _, detour := range outbounds {
+				outboundToTest := detour
+				outboundTag := outboundToTest.Tag()
+				b.Go(outboundTag, func() (any, error) {
+					testCtx, cancel := context.WithTimeout(serviceNow.ctx, urltest.DefaultURLTestTimeout)
+					defer cancel()
+					t, err := urltest.URLTest(testCtx, testLink, outboundToTest)
+					if err != nil {
+						t = 65535
+					}
+					historyStorage.StoreURLTestHistory(outboundTag, &urltest.History{
+						Time:  time.Now(),
+						Delay: t,
+					})
+					return nil, nil
 				})
-
-				return nil, nil
-			})
-		}
+			}
+			b.Wait()
+			for _, ut := range nestedURLTests {
+				ut.PerformUpdateCheck()
+			}
+		}()
 	}
 	return writeError(conn, nil)
 }
