@@ -96,14 +96,8 @@ func (c *Client) CreateStream(ctx context.Context) (net.Conn, error) {
 	if session == nil {
 		return nil, fmt.Errorf("failed to create session: %w", err)
 	}
-	stream, err = session.OpenStream()
-	if err != nil {
-		session.Close()
-		return nil, fmt.Errorf("failed to create stream: %w", err)
-	}
-
-	stream.dieHook = func() {
-		// If Session is not closed, put this Stream to pool
+	dieHook := func() {
+		// If Session is not closed, put this Stream's Session back to pool
 		if !session.IsClosed() {
 			if c.disableReuse {
 				session.Close()
@@ -116,11 +110,19 @@ func (c *Client) CreateStream(ctx context.Context) (net.Conn, error) {
 				session.Close()
 			default:
 				c.idleSessionLock.Lock()
-				session.idleSince = time.Now()
-				c.idleSession.Insert(math.MaxUint64-session.seq, session)
+				if !session.IsClosed() {
+					session.idleSince = time.Now()
+					c.idleSession.Insert(math.MaxUint64-session.seq, session)
+				}
 				c.idleSessionLock.Unlock()
 			}
 		}
+	}
+
+	stream, err = session.openStream(dieHook)
+	if err != nil {
+		session.Close()
+		return nil, fmt.Errorf("failed to create stream: %w", err)
 	}
 
 	return stream, nil
@@ -128,10 +130,14 @@ func (c *Client) CreateStream(ctx context.Context) (net.Conn, error) {
 
 func (c *Client) getIdleSession() (idle *Session) {
 	c.idleSessionLock.Lock()
-	if !c.idleSession.IsEmpty() {
+	for !c.idleSession.IsEmpty() {
 		it := c.idleSession.Iterate()
-		idle = it.Value()
+		candidate := it.Value()
 		c.idleSession.Remove(it.Key())
+		if !candidate.IsClosed() {
+			idle = candidate
+			break
+		}
 	}
 	c.idleSessionLock.Unlock()
 	return

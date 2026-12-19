@@ -1,6 +1,9 @@
 name: Build & Release (macOS)
 
 on:
+  push:
+    tags:
+      - "v*"
   workflow_dispatch:
     inputs:
       tag_name:
@@ -179,6 +182,9 @@ jobs:
             - **macOS**: DMG (Universal: Apple Silicon & Intel)
 
             ### What's New:
+            - **AnyTLS Crash & Concurrency Stability Fix**:
+              - Fixed nil-pointer dereference (`0xc0000005` / `SIGSEGV`) in AnyTLS `DialOut` when TLS handshake fails (e.g., SNI/certificate mismatch or reset during URLTest) by switching to `tls.DialHandshake`
+              - Fixed data races in AnyTLS session management (`Stream.dieErr`, `Session.peerVersion`, `Stream.dieHook`, `Session.buffering`, and idle session pool reuse)
             - **macOS VPN (TUN Mode) Privilege & Reconnect Fix**:
               - Fixed `initialize inbound/tun[tun-in]: configure tun interface: Connect: operation not permitted` error when switching to VPN (Experimental) mode while already connected
               - Added pre-flight privilege check in `reconnect()` and immediate `MissingPrivilegeDialog` prompt when selecting VPN mode in Quick Settings

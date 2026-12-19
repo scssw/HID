@@ -39,7 +39,7 @@ type Session struct {
 	padding   *atomic.TypedValue[*padding.PaddingFactory]
 	logger    logger.Logger
 
-	peerVersion byte
+	peerVersion atomic.Uint32
 
 	// client
 	isClient    bool
@@ -133,14 +133,19 @@ func (s *Session) Close() error {
 
 // OpenStream is used to create a new stream for CLIENT
 func (s *Session) OpenStream() (*Stream, error) {
+	return s.openStream(nil)
+}
+
+func (s *Session) openStream(dieHook func()) (*Stream, error) {
 	if s.IsClosed() {
 		return nil, io.ErrClosedPipe
 	}
 
 	sid := s.streamId.Add(1)
 	stream := newStream(sid, s)
+	stream.dieHook = dieHook
 
-	if sid >= 2 && s.peerVersion >= 2 {
+	if sid >= 2 && s.peerVersion.Load() >= 2 {
 		s.synDoneLock.Lock()
 		if s.synDone != nil {
 			s.synDone()
@@ -155,7 +160,9 @@ func (s *Session) OpenStream() (*Stream, error) {
 		return nil, err
 	}
 
-	s.buffering = false // proxy Write it's SocksAddr to flush the buffer
+	s.connLock.Lock()
+	s.buffering = false // proxy Write its SocksAddr to flush the buffer
+	s.connLock.Unlock()
 
 	s.streamLock.Lock()
 	defer s.streamLock.Unlock()
@@ -284,7 +291,7 @@ func (s *Session) recvLoop() error {
 						}
 						// check client's version
 						if v, err := strconv.Atoi(m["v"]); err == nil && v >= 2 {
-							s.peerVersion = byte(v)
+							s.peerVersion.Store(uint32(v))
 							// send cmdServerSettings
 							f := newFrame(cmdServerSettings, 0)
 							f.data = util.StringMap{
@@ -306,7 +313,7 @@ func (s *Session) recvLoop() error {
 						buf.Put(buffer)
 						return err
 					}
-					if s.isClient {
+					if s.isClient && s.logger != nil {
 						s.logger.Error("[Alert from server]", string(buffer))
 					}
 					buf.Put(buffer)
@@ -321,9 +328,13 @@ func (s *Session) recvLoop() error {
 					}
 					if s.isClient {
 						if padding.UpdatePaddingScheme(rawScheme, s.padding) {
-							s.logger.Debug(fmt.Sprintf("[Update padding succeed] %x\n", md5.Sum(rawScheme)))
+							if s.logger != nil {
+								s.logger.Debug(fmt.Sprintf("[Update padding succeed] %x\n", md5.Sum(rawScheme)))
+							}
 						} else {
-							s.logger.Warn(fmt.Sprintf("[Update padding failed] %x\n", md5.Sum(rawScheme)))
+							if s.logger != nil {
+								s.logger.Warn(fmt.Sprintf("[Update padding failed] %x\n", md5.Sum(rawScheme)))
+							}
 						}
 					}
 				}
@@ -344,8 +355,8 @@ func (s *Session) recvLoop() error {
 					if s.isClient {
 						// check server's version
 						m := util.StringMapFromBytes(buffer)
-						if v, err := strconv.Atoi(m["v"]); err == nil {
-							s.peerVersion = byte(v)
+						if v, err := strconv.Atoi(m["v"]); err == nil && v >= 0 {
+							s.peerVersion.Store(uint32(v))
 						}
 					}
 					buf.Put(buffer)

@@ -115,3 +115,64 @@ func (c *recordingConn) Write(b []byte) (int, error) {
 	c.writes = append(c.writes, bytes.Clone(b))
 	return len(b), nil
 }
+
+func TestSessionConcurrentStreamCloseAndReuse(t *testing.T) {
+	var pad atomic.TypedValue[*padding.PaddingFactory]
+	padding.UpdatePaddingScheme(padding.DefaultPaddingScheme, &pad)
+
+	var srvMu sync.Mutex
+	var srvSessions []*Session
+	defer func() {
+		srvMu.Lock()
+		for _, s := range srvSessions {
+			_ = s.Close()
+		}
+		srvMu.Unlock()
+	}()
+
+	clientSess := NewClient(context.Background(), logger.NOP(), func(ctx context.Context) (net.Conn, error) {
+		cli, srv := net.Pipe()
+		serverSess := NewServerSession(srv, func(stream *Stream) {
+			defer stream.Close()
+			buf := make([]byte, 128)
+			n, err := stream.Read(buf)
+			if err == nil && n > 0 {
+				_, _ = stream.Write(buf[:n])
+			}
+		}, &pad, logger.NOP())
+		srvMu.Lock()
+		srvSessions = append(srvSessions, serverSess)
+		srvMu.Unlock()
+		go serverSess.Run()
+		return cli, nil
+	}, &pad, 0, 0, 2, false)
+	defer clientSess.Close()
+
+	var wg sync.WaitGroup
+	for i := 0; i < 16; i++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for j := 0; j < 20; j++ {
+				stream, err := clientSess.CreateStream(context.Background())
+				if err != nil {
+					continue
+				}
+				// Concurrently write and close to exercise dieErr/dieHook/buffering/peerVersion races.
+				done := make(chan struct{})
+				go func() {
+					defer close(done)
+					_, _ = stream.Write([]byte("hello-anytls"))
+					buf := make([]byte, 32)
+					_, _ = stream.Read(buf)
+				}()
+				if j%3 == 0 {
+					_ = stream.Close()
+				}
+				<-done
+				_ = stream.Close()
+			}
+		}(i)
+	}
+	wg.Wait()
+}

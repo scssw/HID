@@ -70,18 +70,10 @@ func NewAnyTLS(ctx context.Context, router adapter.Router, logger log.ContextLog
 		MinIdleSession:           options.MinIdleSession,
 		Logger:                   logger,
 		DialOut: func(ctx context.Context) (net.Conn, error) {
-			conn, err := outbound.dialer.DialContext(ctx, N.NetworkTCP, outbound.serverAddr)
-			if err != nil {
-				return nil, err
-			}
 			if outbound.tlsConfig != nil {
-				conn, err = tls.ClientHandshake(ctx, conn, outbound.tlsConfig)
-				if err != nil {
-					conn.Close()
-					return nil, err
-				}
+				return tls.DialHandshake(ctx, outbound.dialer, outbound.serverAddr, outbound.tlsConfig)
 			}
-			return conn, nil
+			return outbound.dialer.DialContext(ctx, N.NetworkTCP, outbound.serverAddr)
 		},
 	}
 
