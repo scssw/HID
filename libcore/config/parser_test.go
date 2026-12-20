@@ -239,3 +239,105 @@ func TestParseTsubasaBase64AndVariants(t *testing.T) {
 		}
 	}
 }
+
+func TestParseTsubasa3xUIFormats(t *testing.T) {
+	links := []struct {
+		uri       string
+		server    string
+		port      uint16
+		transport string
+		obfs      bool
+		prefix    string
+		look      string
+		sni       string
+		fec       bool
+		tunAddr   string
+	}{
+		{
+			uri:       "tsubasa://9NhKSr3EPyitX9F4VgCFwkfnb2BHtfbB@136.0.197.220:15300?obfs=tls#VPS-136",
+			server:    "136.0.197.220",
+			port:      15300,
+			transport: "udp",
+			obfs:      true,
+			prefix:    "tls",
+		},
+		{
+			uri:       "tsubasa://awrBQNZx7LsQsWa4@lax1.vltoday.uk:48365?ip=10.9.0.2&fec=1&obfs=1&streams=1#LAX1%3A48365-1.20",
+			server:    "lax1.vltoday.uk",
+			port:      48365,
+			transport: "udp",
+			obfs:      true,
+			prefix:    "none",
+			fec:       true,
+			tunAddr:   "10.9.0.2",
+		},
+		{
+			uri:       "tsubasa://awrBQNZx7LsQsWa4@lax1.vltoday.uk:48365?ip=10.9.0.2&fec=1&obfs=1&streams=1&transport=auto#LAX1%3A48365-1.20",
+			server:    "lax1.vltoday.uk",
+			port:      48365,
+			transport: "auto",
+			obfs:      true,
+			prefix:    "none",
+			fec:       true,
+			tunAddr:   "10.9.0.2",
+		},
+		{
+			uri:       "tsubasa://awrBQNZx7LsQsWa4@lax1.vltoday.uk:48365?ip=10.9.0.2&fec=1&look=quic&sni=www.cisco.com&streams=1#LAX1%3A48365-1.20",
+			server:    "lax1.vltoday.uk",
+			port:      48365,
+			transport: "udp",
+			obfs:      false,
+			look:      "quic",
+			sni:       "www.cisco.com",
+			fec:       true,
+			tunAddr:   "10.9.0.2",
+		},
+	}
+
+	for i, tc := range links {
+		out, err := ParseConfigContent(tc.uri, true, nil, false)
+		if err != nil {
+			t.Fatalf("case %d (%s): ParseConfigContent failed: %v", i, tc.uri, err)
+		}
+		var opt option.Options
+		if err := opt.UnmarshalJSON(out); err != nil {
+			t.Fatalf("case %d: UnmarshalJSON failed: %v", i, err)
+		}
+		var found *option.TsubasaOutboundOptions
+		for idx := range opt.Outbounds {
+			if opt.Outbounds[idx].Type == "tsubasa" {
+				found = &opt.Outbounds[idx].TsubasaOptions
+				break
+			}
+		}
+		if found == nil {
+			t.Fatalf("case %d: no tsubasa outbound in %s", i, string(out))
+		}
+		if found.Server != tc.server || found.ServerPort != tc.port {
+			t.Errorf("case %d: server=%s:%d, want %s:%d", i, found.Server, found.ServerPort, tc.server, tc.port)
+		}
+		if found.Transport != tc.transport {
+			t.Errorf("case %d: transport=%q, want %q", i, found.Transport, tc.transport)
+		}
+		if found.Obfs != tc.obfs || found.ObfsPrefix != tc.prefix {
+			t.Errorf("case %d: obfs=%v prefix=%q, want %v %q", i, found.Obfs, found.ObfsPrefix, tc.obfs, tc.prefix)
+		}
+		if found.Look != tc.look || found.SNI != tc.sni {
+			t.Errorf("case %d: look=%q sni=%q, want %q %q", i, found.Look, found.SNI, tc.look, tc.sni)
+		}
+		if found.FEC != tc.fec {
+			t.Errorf("case %d: fec=%v, want %v", i, found.FEC, tc.fec)
+		}
+		if found.TunAddress != tc.tunAddr {
+			t.Errorf("case %d: tun_address=%q, want %q", i, found.TunAddress, tc.tunAddr)
+		}
+
+		hOptions := *DefaultHiddifyOptions()
+		hOptions.Region = "cn"
+		hOptions.InboundOptions.EnableTun = true
+		hOptions.DNSOptions.EnableDNSRouting = true
+		if _, err := BuildConfigJson(hOptions, opt); err != nil {
+			t.Fatalf("case %d: BuildConfigJson failed: %v", i, err)
+		}
+	}
+}

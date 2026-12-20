@@ -183,8 +183,8 @@ jobs:
 
             ### What's New:
             - **Tsubasa Protocol Support (`tsubasa://`)**:
-              - Integrated the core `tsubasa` client protocol engine (X25519 + ML-KEM-768 post-quantum handshake, `obfs=tls`/`none`, `look=quic`/`tls`, UDP/TCP/fake-TCP transports, `via` relay chain, reliable Streams & UDP Datagrams, with gVisor netstack fallback) into `libcore` / `sing-box`
-              - Added `tsubasa://` share-link and Base64 subscription parsing in `ray2sing`, Flutter UI protocol recognition (`ProxyType.tsubasa`), and sing-box `N.Dialer` integration reusing Hiddify's existing routing, DNS, and TUN setup
+              - Integrated the core `tsubasa` client protocol engine (X25519 + ML-KEM-768 post-quantum handshake, `obfs=tls`/`none`/`1`, `look=quic`/`tls`, UDP/TCP/fake-TCP/`auto` transports, `via` relay chain, reliable Streams & UDP Datagrams, with gVisor netstack fallback) into `libcore` / `sing-box`
+              - Added `tsubasa://` share-link and Base64 subscription parsing in `ray2sing` (compatible with both yamabiko and 3x-ui panel formats including `obfs=1`, `transport=auto`, `ip`, `fec`, `streams`, `look=quic`, `sni`, `max_rate`, and port ranges), Flutter UI protocol recognition (`ProxyType.tsubasa`), and sing-box `N.Dialer` integration reusing Hiddify's existing routing, DNS, and TUN setup
               - Serialized and memoized Argon2id PSK derivation with lazy tunnel startup and idle session cleanup for low-memory stability across desktop and mobile
             - **Unified Delay (统一延迟) & URLTest Accuracy Optimization**:
               - Implemented Clash/Mihomo-style Unified Delay in `common/urltest`: excludes DNS & proxy handshake overhead uniformly across all protocols (AnyTLS, SSR, VLESS, VMess, Trojan, SS, Hysteria2, TUIC) and measures pure 1-RTT over keep-alive with automatic Pass-1 fallback so working nodes are never missed

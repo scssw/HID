@@ -172,6 +172,7 @@ type Tsubasa struct {
 	tunAddr    netip.Addr
 	paths      int
 	keepalive  time.Duration
+	maxRate    int64
 
 	mu       sync.Mutex
 	sess     *tsubasaSession
@@ -188,11 +189,14 @@ func NewTsubasa(ctx context.Context, router adapter.Router, logger log.ContextLo
 	}
 
 	transport := strings.ToLower(strings.TrimSpace(options.Transport))
-	if transport == "" {
-		transport = "udp"
-	}
 	switch transport {
-	case "udp", "tcp", "faketcp", "faketcp-auto":
+	case "", "udp":
+		transport = "udp"
+	case "tcp":
+	case "faketcp", "fake-tcp":
+		transport = "faketcp"
+	case "auto", "faketcp-auto", "fake-tcp-auto":
+		transport = "auto"
 	default:
 		return nil, E.New("tsubasa: unsupported transport: ", options.Transport)
 	}
@@ -202,37 +206,51 @@ func NewTsubasa(ctx context.Context, router adapter.Router, logger log.ContextLo
 
 	obfsPrefix := strings.ToLower(strings.TrimSpace(options.ObfsPrefix))
 	switch obfsPrefix {
-	case "", "none", "tls":
+	case "", "none", "plain":
+		if obfsPrefix == "plain" {
+			obfsPrefix = "none"
+		}
+	case "tls":
 	default:
 		return nil, E.New("tsubasa: invalid obfs_prefix: ", options.ObfsPrefix)
 	}
-	obfs := options.Obfs || (obfsPrefix != "" && obfsPrefix != "none")
+	obfs := options.Obfs || obfsPrefix == "tls"
 
 	look := strings.ToLower(strings.TrimSpace(options.Look))
+	if look == "none" || look == "0" || look == "false" || look == "off" {
+		look = ""
+	}
 	switch look {
 	case "":
 	case "quic":
 		if options.SNI == "" {
 			return nil, E.New("tsubasa: look=quic requires sni")
 		}
-		if transport != "udp" && transport != "faketcp-auto" {
-			return nil, E.New("tsubasa: look=quic requires udp or faketcp-auto transport")
+		if transport != "udp" && transport != "auto" {
+			return nil, E.New("tsubasa: look=quic requires udp or auto transport")
 		}
-		if obfs {
-			return nil, E.New("tsubasa: look=quic conflicts with obfs")
-		}
+		obfs = false
+		obfsPrefix = ""
 	case "tls":
 		if options.SNI == "" {
 			return nil, E.New("tsubasa: look=tls requires sni")
 		}
-		if transport != "tcp" && transport != "faketcp" {
-			return nil, E.New("tsubasa: look=tls requires tcp or faketcp transport")
+		if transport != "tcp" && transport != "faketcp" && transport != "auto" {
+			return nil, E.New("tsubasa: look=tls requires tcp, faketcp, or auto transport")
 		}
-		if obfs {
-			return nil, E.New("tsubasa: look=tls conflicts with obfs")
-		}
+		obfs = false
+		obfsPrefix = ""
 	default:
 		return nil, E.New("tsubasa: invalid look: ", options.Look)
+	}
+
+	var maxRate int64
+	if mr := strings.TrimSpace(options.MaxRate); mr != "" {
+		parsedRate, err := trelay.ParseRate(mr)
+		if err != nil {
+			return nil, E.Cause(err, "tsubasa: invalid max_rate")
+		}
+		maxRate = parsedRate
 	}
 
 	mtu := options.MTU
@@ -300,6 +318,7 @@ func NewTsubasa(ctx context.Context, router adapter.Router, logger log.ContextLo
 		tunAddr:    tunAddr,
 		paths:      paths,
 		keepalive:  keepalive,
+		maxRate:    maxRate,
 	}, nil
 }
 
@@ -307,7 +326,7 @@ func (h *Tsubasa) relayTransport() string {
 	switch h.transport {
 	case "faketcp":
 		return "faketcp"
-	case "faketcp-auto":
+	case "auto", "faketcp-auto":
 		return "auto"
 	default:
 		return "udp"
@@ -352,6 +371,7 @@ func (h *Tsubasa) buildRelayConfig(sessCtx context.Context) (trelay.Config, stri
 	cfg := trelay.Config{
 		PSK:              psk,
 		MaxWire:          h.mtu,
+		MaxRate:          h.maxRate,
 		Policy:           tsizing.Auto,
 		Calibrate:        true,
 		FEC:              trelay.FECConfig{Enabled: h.options.FEC, MaxGen: 16, HARQ: true},
@@ -615,7 +635,7 @@ func (h *Tsubasa) DialContext(ctx context.Context, network string, destination M
 	switch N.NetworkName(network) {
 	case N.NetworkTCP:
 		h.logger.InfoContext(ctx, "outbound connection to ", destination)
-		if sess.streams != nil && sess.streams.StreamsAvailable() {
+		if !h.options.DisableStreams && sess.streams != nil && sess.streams.StreamsAvailable() {
 			conn, serr := sess.streams.OpenStream(addr)
 			if serr == nil {
 				return newTsubasaTrackedConn(conn, sess), nil

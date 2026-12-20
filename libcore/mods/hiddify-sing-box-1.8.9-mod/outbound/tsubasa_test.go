@@ -100,12 +100,11 @@ func TestTsubasaOutboundValidation(t *testing.T) {
 			},
 		},
 		{
-			name: "look quic conflicts with obfs",
+			name: "look quic over tcp",
 			opts: option.TsubasaOutboundOptions{
 				ServerOptions: option.ServerOptions{Server: "127.0.0.1", ServerPort: 15300},
 				Password:      "secret",
-				Obfs:          true,
-				ObfsPrefix:    "tls",
+				Transport:     "tcp",
 				Look:          "quic",
 				SNI:           "example.com",
 			},
@@ -298,4 +297,131 @@ func TestTsubasaOutboundEndToEndUDPStreamsAndDatagrams(t *testing.T) {
 		t.Fatalf("tcp echo after reconnect mismatch: got %q, want %q", got2, payload)
 	}
 	_ = tcpConn2.Close()
+}
+
+func TestTsubasaOutbound3xUIObfsPlainAutoAndLookQUIC(t *testing.T) {
+	const password = "awrBQNZx7LsQsWa4"
+
+	tcpLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen tcp echo: %v", err)
+	}
+	defer tcpLn.Close()
+	go func() {
+		for {
+			c, err := tcpLn.Accept()
+			if err != nil {
+				return
+			}
+			go func(conn net.Conn) {
+				defer conn.Close()
+				_, _ = io.Copy(conn, conn)
+			}(c)
+		}
+	}()
+	tcpTarget := M.ParseSocksaddr(tcpLn.Addr().String())
+
+	cases := []struct {
+		name   string
+		srvCfg trelay.Config
+		obOpts option.TsubasaOutboundOptions
+	}{
+		{
+			name: "obfs=1 fec=1 transport=auto",
+			srvCfg: trelay.Config{
+				PSK:        deriveTsubasaPSK(password),
+				MaxWire:    1452,
+				Policy:     tsizing.Auto,
+				Obfs:       true,
+				ObfsPrefix: "none",
+				FEC:        trelay.FECConfig{Enabled: true, MaxGen: 16, HARQ: true},
+				Streams:    true,
+				Reorder:    true,
+			},
+			obOpts: option.TsubasaOutboundOptions{
+				Password:   password,
+				Transport:  "auto",
+				Obfs:       true,
+				ObfsPrefix: "none",
+				FEC:        true,
+				TunAddress: "10.9.0.2",
+			},
+		},
+		{
+			name: "look=quic sni=www.cisco.com fec=1",
+			srvCfg: trelay.Config{
+				PSK:     deriveTsubasaPSK(password),
+				MaxWire: 1452,
+				Policy:  tsizing.Auto,
+				Look:    "quic",
+				FEC:     trelay.FECConfig{Enabled: true, MaxGen: 16, HARQ: true},
+				Streams: true,
+				Reorder: true,
+			},
+			obOpts: option.TsubasaOutboundOptions{
+				Password:   password,
+				Transport:  "udp",
+				Look:       "quic",
+				SNI:        "www.cisco.com",
+				FEC:        true,
+				TunAddress: "10.9.0.2",
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srvUDP, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0})
+			if err != nil {
+				t.Fatalf("listen tsubasa server: %v", err)
+			}
+			defer srvUDP.Close()
+
+			dummyUp, _ := net.ResolveUDPAddr("udp", "127.0.0.1:1")
+			srv := trelay.NewServer(srvUDP, dummyUp, tc.srvCfg)
+			srv.SetTestDialers(
+				func(ctx context.Context, addr string) (net.Conn, error) {
+					return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", addr)
+				},
+				func(ctx context.Context, addr string) (net.Conn, error) {
+					return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "udp", addr)
+				},
+			)
+			srvCtx, srvCancel := context.WithCancel(context.Background())
+			defer srvCancel()
+			go func() { _ = srv.Run(srvCtx) }()
+
+			opts := tc.obOpts
+			opts.ServerOptions = option.ServerOptions{
+				Server:     "127.0.0.1",
+				ServerPort: uint16(srvUDP.LocalAddr().(*net.UDPAddr).Port),
+			}
+			ob, err := NewTsubasa(context.Background(), nil, log.NewNOPFactory().Logger(), tc.name, opts)
+			if err != nil {
+				t.Fatalf("NewTsubasa failed: %v", err)
+			}
+			defer ob.Close()
+
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			conn, err := ob.DialContext(ctx, "tcp", tcpTarget)
+			if err != nil {
+				t.Fatalf("DialContext tcp failed: %v", err)
+			}
+			defer conn.Close()
+
+			msg := []byte("echo-" + tc.name)
+			if _, err := conn.Write(msg); err != nil {
+				t.Fatalf("write failed: %v", err)
+			}
+			got := make([]byte, len(msg))
+			_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+			if _, err := io.ReadFull(conn, got); err != nil {
+				t.Fatalf("read failed: %v", err)
+			}
+			if !bytes.Equal(got, msg) {
+				t.Fatalf("echo mismatch: got %q, want %q", got, msg)
+			}
+		})
+	}
 }

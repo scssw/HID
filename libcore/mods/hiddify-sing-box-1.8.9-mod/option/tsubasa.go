@@ -15,7 +15,9 @@ type TsubasaOutboundOptions struct {
 	TunAddress string      `json:"tun_address,omitempty"`
 	Paths      int         `json:"paths,omitempty"`
 	Keepalive  Duration    `json:"keepalive,omitempty"`
-	FEC        bool        `json:"fec,omitempty"`
-	CC         bool        `json:"cc,omitempty"`
-	Network    NetworkList `json:"network,omitempty"`
+	FEC            bool        `json:"fec,omitempty"`
+	CC             bool        `json:"cc,omitempty"`
+	DisableStreams bool        `json:"disable_streams,omitempty"`
+	MaxRate        string      `json:"max_rate,omitempty"`
+	Network        NetworkList `json:"network,omitempty"`
 }

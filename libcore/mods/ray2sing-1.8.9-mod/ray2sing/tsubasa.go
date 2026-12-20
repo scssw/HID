@@ -13,9 +13,10 @@ import (
 
 // TsubasaSingbox parses a tsubasa:// share-link into a sing-box Outbound.
 //
-// Format (compatible with yamabiko/internal/subscribe):
+// Supports both yamabiko/tsubasa native URIs and 3x-ui / panel-generated URIs:
 //
 //	tsubasa://PASSWORD@host:port?obfs=tls&transport=udp&sni=example.com&look=quic&via=RELAYPW#Name
+//	tsubasa://PASSWORD@host:port?ip=10.9.0.2&fec=1&obfs=1&streams=1&transport=auto#Name
 func TsubasaSingbox(tsubasaURL string) (*T.Outbound, error) {
 	u, err := url.Parse(strings.TrimSpace(tsubasaURL))
 	if err != nil {
@@ -30,6 +31,11 @@ func TsubasaSingbox(tsubasaURL string) (*T.Outbound, error) {
 	host, portStr, err := net.SplitHostPort(u.Host)
 	if err != nil || host == "" {
 		return nil, fmt.Errorf("tsubasa: server must be host:port")
+	}
+	// Support port range syntax like "15300-15307" by taking the first port
+	// (tsubasa's handshake learns the full server port range automatically).
+	if firstPort, _, hasRange := strings.Cut(portStr, "-"); hasRange {
+		portStr = firstPort
 	}
 	portNum, err := strconv.Atoi(portStr)
 	if err != nil || portNum <= 0 || portNum > 0xFFFF {
@@ -50,17 +56,21 @@ func TsubasaSingbox(tsubasaURL string) (*T.Outbound, error) {
 	q := u.Query()
 	decoded := make(map[string]string, len(q))
 	for k, vals := range q {
-		decoded[strings.ReplaceAll(strings.ToLower(k), "_", "")] = strings.Join(vals, ",")
+		normKey := strings.ReplaceAll(strings.ReplaceAll(strings.ToLower(k), "_", ""), "-", "")
+		decoded[normKey] = strings.Join(vals, ",")
 	}
 
-	transport := strings.ToLower(strings.TrimSpace(q.Get("transport")))
-	if transport == "" {
-		transport = "udp"
-	}
+	transport := strings.ToLower(strings.TrimSpace(decoded["transport"]))
 	switch transport {
-	case "udp", "tcp", "faketcp", "faketcp-auto":
+	case "", "udp":
+		transport = "udp"
+	case "tcp":
+	case "faketcp", "fake-tcp":
+		transport = "faketcp"
+	case "auto", "faketcp-auto", "fake-tcp-auto", "faketcpauto":
+		transport = "auto"
 	default:
-		return nil, fmt.Errorf("tsubasa: unsupported transport %q", transport)
+		return nil, fmt.Errorf("tsubasa: unsupported transport %q", decoded["transport"])
 	}
 
 	via := q.Get("via")
@@ -68,38 +78,64 @@ func TsubasaSingbox(tsubasaURL string) (*T.Outbound, error) {
 		return nil, fmt.Errorf("tsubasa: via is not supported over transport=tcp")
 	}
 
-	obfsPrefix := strings.ToLower(strings.TrimSpace(q.Get("obfs")))
-	switch obfsPrefix {
-	case "", "none", "tls":
+	rawObfs := strings.ToLower(strings.TrimSpace(decoded["obfs"]))
+	rawPrefix := strings.ToLower(strings.TrimSpace(decoded["obfsprefix"]))
+	var obfsEnabled bool
+	var obfsPrefix string
+	obfsExplicitOff := false
+	switch rawObfs {
+	case "", "0", "false", "no", "off", "none":
+		if rawObfs != "" {
+			obfsExplicitOff = true
+		}
+	case "1", "true", "yes", "on", "plain":
+		obfsEnabled = true
+		obfsPrefix = "none"
+	case "tls":
+		obfsEnabled = true
+		obfsPrefix = "tls"
 	default:
-		return nil, fmt.Errorf("tsubasa: invalid obfs %q", obfsPrefix)
+		return nil, fmt.Errorf("tsubasa: invalid obfs %q", rawObfs)
 	}
-	obfsEnabled := obfsPrefix != "" && obfsPrefix != "none"
+	switch rawPrefix {
+	case "":
+	case "tls":
+		obfsPrefix = "tls"
+		if !obfsExplicitOff {
+			obfsEnabled = true
+		}
+	case "none", "plain":
+		obfsPrefix = "none"
+	default:
+		return nil, fmt.Errorf("tsubasa: invalid obfs_prefix %q", rawPrefix)
+	}
 
-	sni := q.Get("sni")
-	look := strings.ToLower(strings.TrimSpace(q.Get("look")))
+	sni := firstNonEmptyStr(q.Get("sni"), decoded["lookname"])
+	look := strings.ToLower(strings.TrimSpace(decoded["look"]))
+	if look == "none" || look == "0" || look == "false" || look == "off" {
+		look = ""
+	}
 	switch look {
 	case "":
 	case "quic":
 		if sni == "" {
 			return nil, fmt.Errorf("tsubasa: look=quic requires sni")
 		}
-		if transport != "udp" && transport != "faketcp-auto" {
+		if transport != "udp" && transport != "auto" {
 			return nil, fmt.Errorf("tsubasa: look=quic is incompatible with transport=%s", transport)
 		}
-		if obfsEnabled {
-			return nil, fmt.Errorf("tsubasa: look=quic conflicts with obfs")
-		}
+		// Look replaces outer obfuscation; clear obfs cleanly if panel emitted both.
+		obfsEnabled = false
+		obfsPrefix = ""
 	case "tls":
 		if sni == "" {
 			return nil, fmt.Errorf("tsubasa: look=tls requires sni")
 		}
-		if transport != "tcp" && transport != "faketcp" {
+		if transport != "tcp" && transport != "faketcp" && transport != "auto" {
 			return nil, fmt.Errorf("tsubasa: look=tls is incompatible with transport=%s", transport)
 		}
-		if obfsEnabled {
-			return nil, fmt.Errorf("tsubasa: look=tls conflicts with obfs")
-		}
+		obfsEnabled = false
+		obfsPrefix = ""
 	default:
 		return nil, fmt.Errorf("tsubasa: invalid look %q", look)
 	}
@@ -120,13 +156,16 @@ func TsubasaSingbox(tsubasaURL string) (*T.Outbound, error) {
 	}
 
 	if v := firstNonEmptyStr(decoded["insecure"], decoded["allowinsecure"]); v != "" {
-		opts.Insecure = v == "1" || strings.EqualFold(v, "true")
+		opts.Insecure = parseTsubasaBool(v)
 	}
 	if v := decoded["fec"]; v != "" {
-		opts.FEC = v == "1" || strings.EqualFold(v, "true")
+		opts.FEC = parseTsubasaBool(v)
 	}
 	if v := decoded["cc"]; v != "" {
-		opts.CC = v == "1" || strings.EqualFold(v, "true")
+		opts.CC = parseTsubasaBool(v)
+	}
+	if v := decoded["streams"]; v != "" && !parseTsubasaBool(v) {
+		opts.DisableStreams = true
 	}
 	if v := decoded["mtu"]; v != "" {
 		if n, perr := strconv.Atoi(v); perr == nil && n > 0 {
@@ -143,13 +182,16 @@ func TsubasaSingbox(tsubasaURL string) (*T.Outbound, error) {
 			opts.Keepalive = dur
 		}
 	}
-	if v := firstNonEmptyStr(decoded["tunaddress"], decoded["tunaddr"]); v != "" {
+	if v := firstNonEmptyStr(decoded["tunaddress"], decoded["tunaddr"], decoded["ip"]); v != "" {
 		opts.TunAddress = v
+	}
+	if v := decoded["maxrate"]; v != "" {
+		opts.MaxRate = v
 	}
 
 	tag := u.Fragment
 	if tag == "" {
-		tag = u.Host
+		tag = net.JoinHostPort(host, strconv.Itoa(portNum))
 	}
 
 	return &T.Outbound{
@@ -157,4 +199,13 @@ func TsubasaSingbox(tsubasaURL string) (*T.Outbound, error) {
 		Type:           C.TypeTsubasa,
 		TsubasaOptions: opts,
 	}, nil
+}
+
+func parseTsubasaBool(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
 }
