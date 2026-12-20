@@ -19,8 +19,8 @@ class AppInfo extends _$AppInfo {
     final environment = ref.watch(environmentProvider);
     return AppInfoEntity(
       name: packageInfo.appName,
-      version: "5.1.20",
-      buildNumber: "50120",
+      version: "5.1.21",
+      buildNumber: "50121",
       release: Release.read(),
       operatingSystem: Platform.operatingSystem,
       operatingSystemVersion: Platform.operatingSystemVersion,

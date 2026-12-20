@@ -182,6 +182,9 @@ jobs:
             - **macOS**: DMG (Universal: Apple Silicon & Intel)
 
             ### What's New:
+            - **China Region (`cn`) Google Sign-In & DNS Routing Fix**:
+              - Forced core Google static/auth/captcha/OCSP domains (`gstatic.com`, `googleapis.com`, `google.com`, `recaptcha.net`, `pki.goog`) through proxy & remote DNS ahead of `geosite-cn` / `geoip-cn` direct rules (while preserving higher priority for user custom domain rules), fixing `accounts.google.com` login stalls where `www.gstatic.com` / `ssl.gstatic.com` were misrouted direct
+              - Removed `geoip-<region>` from DNS direct rules (keeping `geosite-<region>` in DNS rules and both `geoip`/`geosite` in route rules) to stop leaking foreign DNS queries to `223.5.5.5` and accepting China Google edge IPs (`203.208.x.x`)
             - **Tsubasa Protocol Support (`tsubasa://`)**:
               - Integrated the core `tsubasa` client protocol engine (X25519 + ML-KEM-768 post-quantum handshake, `obfs=tls`/`none`/`1`, `look=quic`/`tls`, UDP/TCP/fake-TCP/`auto` transports, `via` relay chain, reliable Streams & UDP Datagrams, with gVisor netstack fallback) into `libcore` / `sing-box`
               - Added `tsubasa://` share-link and Base64 subscription parsing in `ray2sing` (compatible with both yamabiko and 3x-ui panel formats including `obfs=1`, `transport=auto`, `ip`, `fec`, `streams`, `look=quic`, `sni`, `max_rate`, and port ranges), Flutter UI protocol recognition (`ProxyType.tsubasa`), and sing-box `N.Dialer` integration reusing Hiddify's existing routing, DNS, and TUN setup

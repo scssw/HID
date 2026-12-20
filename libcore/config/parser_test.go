@@ -341,3 +341,132 @@ func TestParseTsubasa3xUIFormats(t *testing.T) {
 		}
 	}
 }
+
+func TestCNRegionForcesGoogleProxyAndAvoidsGeoIPInDNS(t *testing.T) {
+	vmessLink := "vmess://eyJ2IjoiMiIsInBzIjoidGVzdCIsImFkZCI6IjEuMS4xLjEiLCJwb3J0IjoiNDQzIiwiaWQiOiIwMDAwMDAwMC0wMDAwLTAwMDAtMDAwMC0wMDAwMDAwMDAwMDAiLCJhaWQiOiIwIiwibmV0IjoidGNwIiwidHlwZSI6Im5vbmUiLCJob3N0IjoiIiwicGF0aCI6IiIsInRscyI6InRscyJ9"
+	out, err := ParseConfigContent(vmessLink, true, nil, false)
+	if err != nil {
+		t.Fatalf("ParseConfigContent failed: %v", err)
+	}
+	var input option.Options
+	if err := input.UnmarshalJSON(out); err != nil {
+		t.Fatalf("UnmarshalJSON failed: %v", err)
+	}
+
+	hOptions := *DefaultHiddifyOptions()
+	hOptions.Region = "cn"
+	hOptions.InboundOptions.EnableTun = true
+	hOptions.DNSOptions.EnableDNSRouting = true
+
+	built, err := BuildConfig(hOptions, input)
+	if err != nil {
+		t.Fatalf("BuildConfig failed: %v", err)
+	}
+
+	// 1. Verify route rules place Google/gstatic/googleapis/recaptcha/pki.goog proxy rule BEFORE geosite-cn/geoip-cn direct rule.
+	proxyIdx := -1
+	cnDirectIdx := -1
+	requiredDomains := []string{"gstatic.com", "googleapis.com", "google.com", "recaptcha.net", "pki.goog"}
+	for i, r := range built.Route.Rules {
+		d := r.DefaultOptions
+		if d.Outbound == OutboundMainProxyTag && len(d.DomainSuffix) > 0 {
+			hasAll := true
+			for _, want := range requiredDomains {
+				found := false
+				for _, got := range d.DomainSuffix {
+					if got == want {
+						found = true
+						break
+					}
+				}
+				if !found {
+					hasAll = false
+					break
+				}
+			}
+			if hasAll && proxyIdx == -1 {
+				proxyIdx = i
+			}
+		}
+		if d.Outbound == OutboundDirectTag {
+			for _, rs := range d.RuleSet {
+				if rs == "geosite-cn" || rs == "geoip-cn" {
+					if cnDirectIdx == -1 {
+						cnDirectIdx = i
+					}
+				}
+			}
+		}
+	}
+	if proxyIdx == -1 {
+		t.Fatalf("expected CN Google force-proxy route rule to be present")
+	}
+	if cnDirectIdx == -1 {
+		t.Fatalf("expected CN direct rule_set route rule to be present")
+	}
+	if proxyIdx >= cnDirectIdx {
+		t.Fatalf("expected Google force-proxy route rule (idx %d) before CN direct rule (idx %d)", proxyIdx, cnDirectIdx)
+	}
+
+	// 2. Verify DNS rules place Google remote-DNS rule BEFORE geosite-cn direct-DNS rule,
+	//    and NEVER include geoip-cn in DNS rules (which causes all domains to query 223.5.5.5 first).
+	dnsProxyIdx := -1
+	dnsCNIdx := -1
+	for i, r := range built.DNS.Rules {
+		d := r.DefaultOptions
+		for _, rs := range d.RuleSet {
+			if rs == "geoip-cn" {
+				t.Fatalf("DNS rule[%d] must not include geoip-cn (causes DNS leak and Google CN IP poisoning)", i)
+			}
+			if rs == "geosite-cn" && d.Server == DNSDirectTag && dnsCNIdx == -1 {
+				dnsCNIdx = i
+			}
+		}
+		if d.Server == DNSRemoteTag && len(d.DomainSuffix) > 0 {
+			for _, got := range d.DomainSuffix {
+				if got == "gstatic.com" {
+					dnsProxyIdx = i
+					break
+				}
+			}
+		}
+	}
+	if dnsProxyIdx == -1 {
+		t.Fatalf("expected CN Google remote-DNS rule to be present")
+	}
+	if dnsCNIdx == -1 {
+		t.Fatalf("expected geosite-cn direct-DNS rule to be present")
+	}
+	if dnsProxyIdx >= dnsCNIdx {
+		t.Fatalf("expected Google remote-DNS rule (idx %d) before geosite-cn DNS rule (idx %d)", dnsProxyIdx, dnsCNIdx)
+	}
+
+	// 3. Verify custom user rules still precede built-in CN Google proxy rules.
+	hOptionsWithCustom := hOptions
+	hOptionsWithCustom.Rules = []Rule{
+		{Domains: "full:dl.google.com", Outbound: "bypass"},
+	}
+	builtCustom, err := BuildConfig(hOptionsWithCustom, input)
+	if err != nil {
+		t.Fatalf("BuildConfig with custom rule failed: %v", err)
+	}
+	customIdx := -1
+	googleIdx := -1
+	for i, r := range builtCustom.Route.Rules {
+		d := r.DefaultOptions
+		if d.Outbound == OutboundBypassTag && len(d.Domain) == 1 && d.Domain[0] == "dl.google.com" {
+			customIdx = i
+		}
+		if d.Outbound == OutboundMainProxyTag && len(d.DomainSuffix) > 0 && googleIdx == -1 {
+			for _, got := range d.DomainSuffix {
+				if got == "google.com" {
+					googleIdx = i
+					break
+				}
+			}
+		}
+	}
+	if customIdx == -1 || googleIdx == -1 || customIdx >= googleIdx {
+		t.Fatalf("expected custom bypass rule (idx %d) before built-in Google proxy rule (idx %d)", customIdx, googleIdx)
+	}
+}

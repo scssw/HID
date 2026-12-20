@@ -827,6 +827,40 @@ func setRoutingOptions(options *option.Options, opt *HiddifyOptions) {
 
 	}
 	if routeRegion != "other" {
+		if strings.EqualFold(routeRegion, "cn") {
+			// geosite-cn includes legacy google-cn static/auth domains (such as
+			// www.gstatic.com, ssl.gstatic.com, fonts.googleapis.com, recaptcha.net,
+			// ocsp.pki.goog) that fail or reset when routed direct in mainland China,
+			// breaking Google Sign-In (accounts.google.com) and reCAPTCHA.
+			// Force these domains via proxy & remote DNS before CN direct rules
+			// (user custom rules above still take precedence).
+			cnForceProxyDomains := []string{
+				"gstatic.com",
+				"googleapis.com",
+				"google.com",
+				"recaptcha.net",
+				"pki.goog",
+			}
+			routeRules = append(routeRules, option.Rule{
+				Type: C.RuleTypeDefault,
+				DefaultOptions: option.DefaultRule{
+					DomainSuffix: cnForceProxyDomains,
+					Outbound:     OutboundMainProxyTag,
+				},
+			})
+			if opt.EnableFakeDNS {
+				dnsRules = append(dnsRules, option.DefaultDNSRule{
+					DomainSuffix: cnForceProxyDomains,
+					Inbound:      []string{InboundTUNTag, InboundMixedTag},
+					Server:       DNSFakeTag,
+				})
+			}
+			dnsRules = append(dnsRules, option.DefaultDNSRule{
+				DomainSuffix: cnForceProxyDomains,
+				Server:       DNSRemoteTag,
+			})
+		}
+
 		dnsRules = append(dnsRules, option.DefaultDNSRule{
 			DomainSuffix: []string{"." + routeRegion},
 			Server:       DNSDirectTag,
@@ -840,7 +874,6 @@ func setRoutingOptions(options *option.Options, opt *HiddifyOptions) {
 		})
 		dnsRules = append(dnsRules, option.DefaultDNSRule{
 			RuleSet: []string{
-				"geoip-" + routeRegion,
 				"geosite-" + routeRegion,
 			},
 			Server: DNSDirectTag,
