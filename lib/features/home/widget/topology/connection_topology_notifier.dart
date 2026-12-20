@@ -115,6 +115,7 @@ class ConnectionTopologyNotifier extends StateNotifier<ConnectionTopologyState> 
   late final Dio _dio;
 
   bool _isPolling = false;
+  bool _hasClashApiActive = false;
   String? _cachedController;
   String? _cachedSecret;
   DateTime _lastConfigCheck = DateTime.fromMillisecondsSinceEpoch(0);
@@ -158,8 +159,8 @@ class ConnectionTopologyNotifier extends StateNotifier<ConnectionTopologyState> 
   }
 
   void _startTracking() {
-    // Poll every 800ms to balance responsiveness and system resource usage
-    _pollTimer = Timer.periodic(const Duration(milliseconds: 800), (_) {
+    // Poll every 1200ms to keep Clash API & UI layout overhead low during heavy traffic
+    _pollTimer = Timer.periodic(const Duration(milliseconds: 1200), (_) {
       _pollActiveConnections();
     });
 
@@ -186,6 +187,10 @@ class ConnectionTopologyNotifier extends StateNotifier<ConnectionTopologyState> 
   }
 
   void _handleLogBatch(List<String> lines) {
+    // On desktop, once Clash API /connections is active, avoid redundant
+    // RegExp scanning over box.log bursts (e.g. Douyin / high-concurrency sites).
+    if (PlatformUtils.isDesktop && _hasClashApiActive) return;
+
     final connStatus = _ref.read(connectionNotifierProvider).valueOrNull;
     final isConnected = connStatus is Connected;
     final isConnecting = connStatus is Connecting;
@@ -225,6 +230,7 @@ class ConnectionTopologyNotifier extends StateNotifier<ConnectionTopologyState> 
       final isConnecting = connStatus is Connecting;
 
       if (!isConnected && !isConnecting) {
+        _hasClashApiActive = false;
         _cachedController = null;
         _cachedSecret = null;
         _lastConfigCheck = DateTime.fromMillisecondsSinceEpoch(0);
@@ -302,6 +308,7 @@ class ConnectionTopologyNotifier extends StateNotifier<ConnectionTopologyState> 
 
           if (response.statusCode == 200 && response.data != null) {
             hasClashSuccess = true;
+            _hasClashApiActive = true;
             final connections = response.data!['connections'] as List?;
             if (connections != null) {
               final currentIds = <String>{};
@@ -356,7 +363,7 @@ class ConnectionTopologyNotifier extends StateNotifier<ConnectionTopologyState> 
 
                 int deltaUp = 0;
                 int deltaDown = 0;
-                double dtSec = 0.8;
+                double dtSec = 1.2;
 
                 if (prevSnapshot != null) {
                   deltaUp = math.max(0, up - prevSnapshot.lastUpload);

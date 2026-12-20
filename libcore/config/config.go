@@ -654,6 +654,17 @@ func setRoutingOptions(options *option.Options, opt *HiddifyOptions) {
 			Outbound: OutboundDNSTag,
 		},
 	})
+	// Block QUIC (UDP 443) before regional direct rules so browsers consistently
+	// use HTTP/2 over TCP (handled by the native kernel TCP stack in TUN mixed mode)
+	// instead of user-space gVisor UDP for high-bandwidth domestic streams (e.g. Douyin).
+	routeRules = append(routeRules, option.Rule{
+		Type: C.RuleTypeDefault,
+		DefaultOptions: option.DefaultRule{
+			Network:  []string{"udp"},
+			Port:     []uint16{443},
+			Outbound: OutboundBlockTag,
+		},
+	})
 
 	// {
 	// 	Type: C.RuleTypeDefault,
@@ -885,8 +896,8 @@ func setRoutingOptions(options *option.Options, opt *HiddifyOptions) {
 			Type: C.RuleTypeDefault,
 			DefaultOptions: option.DefaultRule{
 				RuleSet: []string{
-					"geoip-" + routeRegion,
 					"geosite-" + routeRegion,
+					"geoip-" + routeRegion,
 				},
 				Outbound: OutboundDirectTag,
 			},
@@ -914,15 +925,6 @@ func setRoutingOptions(options *option.Options, opt *HiddifyOptions) {
 		})
 	}
 
-	routeRules = append(routeRules, option.Rule{
-		Type: C.RuleTypeDefault,
-		DefaultOptions: option.DefaultRule{
-			Network:  []string{"udp"},
-			Port:     []uint16{443},
-			Outbound: OutboundBlockTag,
-		},
-	})
-
 	options.Route = &option.RouteOptions{
 		Rules:               routeRules,
 		Final:               OutboundMainProxyTag,
@@ -936,7 +938,11 @@ func setRoutingOptions(options *option.Options, opt *HiddifyOptions) {
 		// 	Path: opt.GeoSitePath,
 		// },
 	}
-	if opt.EnableDNSRouting {
+	// When regional split-routing is active (e.g. Region = "cn"), split DNS
+	// routing MUST remain enabled; otherwise all domestic domains fall through
+	// to dns-remote (1.1.1.1 over proxy), returning overseas CDN IPs that get
+	// dialed direct from China and timing out domestic backends (e.g. Youdao/Douyin).
+	if opt.EnableDNSRouting || routeRegion != "other" {
 		for _, dnsRule := range dnsRules {
 			if dnsRule.IsValid() {
 				options.DNS.Rules = append(

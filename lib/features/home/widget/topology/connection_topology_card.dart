@@ -35,6 +35,7 @@ class ConnectionTopologyCard extends HookConsumerWidget {
     final animController = useAnimationController(
       duration: const Duration(seconds: 3),
     );
+    final phaseController = useMemoized(() => TopologyParticlePhaseController());
 
     final isAlwaysOnTop = useState<bool>(false);
 
@@ -54,6 +55,7 @@ class ConnectionTopologyCard extends HookConsumerWidget {
             }
           },
           onResumed: () {
+            phaseController.resetClock();
             if (!animController.isAnimating) {
               animController.repeat();
             }
@@ -70,6 +72,7 @@ class ConnectionTopologyCard extends HookConsumerWidget {
               }
             },
             onShown: () {
+              phaseController.resetClock();
               if (!animController.isAnimating) {
                 animController.repeat();
               }
@@ -409,6 +412,7 @@ class ConnectionTopologyCard extends HookConsumerWidget {
                                 },
                                 onExit: (_) {
                                   isMouseOverCanvas.value = false;
+                                  phaseController.resetClock();
                                   if (!animController.isAnimating) {
                                     animController.repeat();
                                   }
@@ -416,16 +420,29 @@ class ConnectionTopologyCard extends HookConsumerWidget {
                                 },
                                 child: Stack(
                                   children: [
-                                    CustomPaint(
-                                      size: Size(constraints.maxWidth, constraints.maxHeight),
-                                      painter: ConnectionTopologyPainter(
-                                        layout: layout,
-                                        highlightedIds: highlighted,
-                                        animation: animController,
-                                        isDark: isDark,
-                                        colDeviceLabel: "本机设备",
-                                        colTargetLabel: "访问网站",
-                                        colOutboundLabel: "流向走向",
+                                    RepaintBoundary(
+                                      child: CustomPaint(
+                                        size: Size(constraints.maxWidth, constraints.maxHeight),
+                                        painter: ConnectionTopologyPainter(
+                                          layout: layout,
+                                          highlightedIds: highlighted,
+                                          isDark: isDark,
+                                          colDeviceLabel: "本机设备",
+                                          colTargetLabel: "访问网站",
+                                          colOutboundLabel: "流向走向",
+                                        ),
+                                      ),
+                                    ),
+                                    RepaintBoundary(
+                                      child: IgnorePointer(
+                                        child: CustomPaint(
+                                          size: Size(constraints.maxWidth, constraints.maxHeight),
+                                          painter: ConnectionTopologyParticlesPainter(
+                                            layout: layout,
+                                            animation: animController,
+                                            phaseController: phaseController,
+                                          ),
+                                        ),
                                       ),
                                     ),
                                     if (isWaitingTraffic)

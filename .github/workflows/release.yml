@@ -182,6 +182,10 @@ jobs:
             - **macOS**: DMG (Universal: Apple Silicon & Intel)
 
             ### What's New:
+            - **Domestic Site Speed, Split-DNS & Low-Overhead Performance Optimization**:
+              - Always enforce split-DNS rules (`.cn`, `geosite-cn -> 223.5.5.5`, and `QueryType 65` HTTPS/SVCB filtering) whenever regional split-routing (`region != "other"`) is active, fixing domestic sites (such as Youdao Note & Douyin) stalling on overseas `1.1.1.1` CDN IPs/timeouts even for existing users with legacy `enable-dns-routing: false`
+              - Moved `udp:443` QUIC block before regional direct rules and prioritized `geosite-cn` before `geoip-cn` for faster direct routing; switched Windows default TUN stack to `mixed` (kernel TCP + gVisor UDP) to slash CPU overhead on high-bandwidth streams
+              - Redesigned Connection Topology rendering with split static/particle `RepaintBoundary` layers, zero `MaskFilter.blur` GPU passes, smooth `dt`-integrated particle phases (eliminating jumps/stutters on video switches), and reduced desktop Clash API/log polling overhead
             - **China Region (`cn`) Google Sign-In & DNS Routing Fix**:
               - Forced core Google static/auth/captcha/OCSP domains (`gstatic.com`, `googleapis.com`, `google.com`, `recaptcha.net`, `pki.goog`) through proxy & remote DNS ahead of `geosite-cn` / `geoip-cn` direct rules (while preserving higher priority for user custom domain rules), fixing `accounts.google.com` login stalls where `www.gstatic.com` / `ssl.gstatic.com` were misrouted direct
               - Removed `geoip-<region>` from DNS direct rules (keeping `geosite-<region>` in DNS rules and both `geoip`/`geosite` in route rules) to stop leaking foreign DNS queries to `223.5.5.5` and accepting China Google edge IPs (`203.208.x.x`)

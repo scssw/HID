@@ -29,7 +29,6 @@ String formatTrafficBytes(int bytes) {
 class ConnectionTopologyPainter extends CustomPainter {
   final TopoLayoutResult layout;
   final Set<String>? highlightedIds;
-  final Animation<double> animation;
   final bool isDark;
   final String colDeviceLabel;
   final String colTargetLabel;
@@ -38,12 +37,11 @@ class ConnectionTopologyPainter extends CustomPainter {
   ConnectionTopologyPainter({
     required this.layout,
     this.highlightedIds,
-    required this.animation,
     required this.isDark,
     required this.colDeviceLabel,
     required this.colTargetLabel,
     required this.colOutboundLabel,
-  }) : super(repaint: animation);
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -129,10 +127,9 @@ class ConnectionTopologyPainter extends CustomPainter {
       }
     }
 
-    // 4. Dynamic flowing particles along the exact Bezier curve ribbons (blue & green streams)
-    _drawFlowParticles(canvas, size);
-
-    // 5. Nodes, labels, and separate outbound traffic counters
+    // 4. Nodes, labels, and separate outbound traffic counters
+    // (Animated flow particles are rendered on a separate RepaintBoundary layer
+    // so the static ribbons and TextPainters do not re-layout at 60 FPS.)
     for (final node in layout.nodes) {
       final isHl = highlightedIds?.contains(node.id) ?? false;
       final opacity = (highlightedIds != null && highlightedIds!.isNotEmpty)
@@ -387,14 +384,93 @@ class ConnectionTopologyPainter extends CustomPainter {
     tpTotal.paint(canvas, Offset(leftX + 5.0, topY + 13.5));
   }
 
-  void _drawFlowParticles(Canvas canvas, Size size) {
+  @override
+  bool shouldRepaint(covariant ConnectionTopologyPainter oldDelegate) {
+    return oldDelegate.highlightedIds != highlightedIds ||
+        oldDelegate.isDark != isDark ||
+        oldDelegate.layout != layout;
+  }
+}
+
+/// Smoothly integrates per-link particle phases over real elapsed time so
+/// changing traffic speed (e.g. switching Douyin videos) accelerates/decelerates
+/// particles continuously without teleporting or jumping on animation wrap.
+class TopologyParticlePhaseController {
+  final Map<String, double> _phaseByLink = <String, double>{};
+  final Map<String, double> _speedByLink = <String, double>{};
+  int? _lastTickMicros;
+
+  void resetClock() {
+    _lastTickMicros = null;
+  }
+
+  /// Advance all active links by real frame delta and return the phase map.
+  double advance(String linkId, double targetSpeed, double dtSec, int seedIndex) {
+    final prevSpeed = _speedByLink[linkId] ?? targetSpeed;
+    // Smooth speed transition (~150ms time constant) to prevent visual jerks
+    final alpha = (dtSec * 6.5).clamp(0.0, 1.0);
+    final smoothedSpeed = prevSpeed + (targetSpeed - prevSpeed) * alpha;
+    _speedByLink[linkId] = smoothedSpeed;
+
+    final prevPhase = _phaseByLink[linkId] ?? ((seedIndex * 0.19) % 1.0);
+    final nextPhase = (prevPhase + (dtSec * smoothedSpeed / 3.0)) % 1.0;
+    _phaseByLink[linkId] = nextPhase;
+    return nextPhase;
+  }
+
+  double consumeDtSec() {
+    final nowMicros = DateTime.now().microsecondsSinceEpoch;
+    final prev = _lastTickMicros;
+    _lastTickMicros = nowMicros;
+    if (prev == null) return 0.016;
+    final dt = (nowMicros - prev) / 1000000.0;
+    // Clamp large pauses (e.g. window restore / hover resume) to avoid jumps
+    return dt.clamp(0.0, 0.05);
+  }
+
+  void prune(Set<String> activeIds) {
+    if (_phaseByLink.length > activeIds.length + 64) {
+      _phaseByLink.removeWhere((id, _) => !activeIds.contains(id));
+      _speedByLink.removeWhere((id, _) => !activeIds.contains(id));
+    }
+  }
+}
+
+/// Dedicated 60 FPS particle overlay painter. Kept separate from the static
+/// Sankey/text layer and rendered without MaskFilter.blur passes so high
+/// connection counts (e.g. Douyin video streaming) remain silky smooth.
+class ConnectionTopologyParticlesPainter extends CustomPainter {
+  final TopoLayoutResult layout;
+  final Animation<double> animation;
+  final TopologyParticlePhaseController phaseController;
+
+  ConnectionTopologyParticlesPainter({
+    required this.layout,
+    required this.animation,
+    required this.phaseController,
+  }) : super(repaint: animation);
+
+  @override
+  void paint(Canvas canvas, Size size) {
     if (layout.links.isEmpty) return;
 
-    final progress = animation.value;
+    final dtSec = phaseController.consumeDtSec();
+    final activeIds = <String>{};
+
+    final tailPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    final outerGlowPaint = Paint()..style = PaintingStyle.fill;
+    final innerGlowPaint = Paint()..style = PaintingStyle.fill;
+    final corePaint = Paint()
+      ..color = const Color(0xF2FFFFFF)
+      ..style = PaintingStyle.fill;
 
     for (var i = 0; i < layout.links.length; i++) {
       final link = layout.links[i];
       if (layout.expandedZone != null && link.zone != layout.expandedZone) continue;
+
+      activeIds.add(link.id);
 
       final activity = link.activity.clamp(0.0, 1.0);
       final isFast = activity > 0.05 || link.speed > 0;
@@ -413,8 +489,9 @@ class ConnectionTopologyPainter extends CustomPainter {
         count = 1;
       }
 
-      // Speed multiplier: 1.0x (idle) to 3.2x (high-speed)
-      final speedMult = 1.0 + activity * 2.2;
+      // Speed multiplier: 1.0x (idle) to 3.2x (high-speed), smoothly integrated
+      final targetSpeed = 1.0 + activity * 2.2;
+      final basePhase = phaseController.advance(link.id, targetSpeed, dtSec, i);
 
       final x0 = link.sourceX;
       final y0 = link.sourceY + link.heightSource / 2;
@@ -422,64 +499,68 @@ class ConnectionTopologyPainter extends CustomPainter {
       final y1 = link.targetY + link.heightTarget / 2;
       final xi = (x0 + x1) / 2;
 
+      final glowRadius = 3.6 + activity * 2.6;
+      final coreRadius = 1.9 + activity * 0.9;
+
       for (var p = 0; p < count; p++) {
-        final phaseOffset = p / count;
-        final t = ((progress * speedMult) + phaseOffset + (i * 0.19)) % 1.0;
+        final t = (basePhase + p / count) % 1.0;
 
         // Exact cubic bezier curve centerline interpolation
         final oneMinusT = 1.0 - t;
-        final px = oneMinusT * oneMinusT * oneMinusT * x0 +
-            3.0 * oneMinusT * oneMinusT * t * xi +
-            3.0 * oneMinusT * t * t * xi +
-            t * t * t * x1;
-        final py = oneMinusT * oneMinusT * oneMinusT * y0 +
-            3.0 * oneMinusT * oneMinusT * t * y0 +
-            3.0 * oneMinusT * t * t * y1 +
-            t * t * t * y1;
+        final omt2 = oneMinusT * oneMinusT;
+        final t2 = t * t;
+        final px = omt2 * oneMinusT * x0 +
+            3.0 * omt2 * t * xi +
+            3.0 * oneMinusT * t2 * xi +
+            t2 * t * x1;
+        final py = omt2 * oneMinusT * y0 +
+            3.0 * omt2 * t * y0 +
+            3.0 * oneMinusT * t2 * y1 +
+            t2 * t * y1;
 
-        final particleColor = Color.lerp(link.sourceColor, link.targetColor, t) ?? link.targetColor;
+        final particleColor =
+            Color.lerp(link.sourceColor, link.targetColor, t) ?? link.targetColor;
 
         // Comet tail for active photons
         if (isFast && t > 0.02) {
-          final tailT = (t - 0.035 * speedMult).clamp(0.0, 1.0);
-          final oneMinusTail = 1.0 - tailT;
-          final tx = oneMinusTail * oneMinusTail * oneMinusTail * x0 +
-              3.0 * oneMinusTail * oneMinusTail * tailT * xi +
-              3.0 * oneMinusTail * tailT * tailT * xi +
-              tailT * tailT * tailT * x1;
-          final ty = oneMinusTail * oneMinusTail * oneMinusTail * y0 +
-              3.0 * oneMinusTail * oneMinusTail * tailT * y0 +
-              3.0 * oneMinusTail * tailT * tailT * y1 +
-              tailT * tailT * tailT * y1;
+          final tailT = (t - 0.032 * targetSpeed).clamp(0.0, 1.0);
+          final omTail = 1.0 - tailT;
+          final omTail2 = omTail * omTail;
+          final tailT2 = tailT * tailT;
+          final tx = omTail2 * omTail * x0 +
+              3.0 * omTail2 * tailT * xi +
+              3.0 * omTail * tailT2 * xi +
+              tailT2 * tailT * x1;
+          final ty = omTail2 * omTail * y0 +
+              3.0 * omTail2 * tailT * y0 +
+              3.0 * omTail * tailT2 * y1 +
+              tailT2 * tailT * y1;
 
-          final tailPaint = Paint()
-            ..color = particleColor.withOpacity((0.25 + activity * 0.35) * (1.0 - (t - 0.5).abs() * 0.5))
-            ..strokeWidth = 1.8 + activity * 1.5
-            ..strokeCap = StrokeCap.round;
+          tailPaint
+            ..color = particleColor.withOpacity(
+              (0.25 + activity * 0.35) * (1.0 - (t - 0.5).abs() * 0.5),
+            )
+            ..strokeWidth = 1.8 + activity * 1.4;
           canvas.drawLine(Offset(tx, ty), Offset(px, py), tailPaint);
         }
 
-        // Outer glow
-        final glowRadius = 3.6 + activity * 2.8;
-        final glowPaint = Paint()
-          ..color = particleColor.withOpacity(0.35 + activity * 0.35)
-          ..maskFilter = MaskFilter.blur(BlurStyle.normal, glowRadius * 0.65);
-        canvas.drawCircle(Offset(px, py), glowRadius, glowPaint);
+        // Layered soft neon halo (zero MaskFilter.blur GPU passes)
+        outerGlowPaint.color = particleColor.withOpacity(0.16 + activity * 0.16);
+        canvas.drawCircle(Offset(px, py), glowRadius * 1.45, outerGlowPaint);
 
-        // Inner bright particle
-        final coreRadius = 2.0 + activity * 1.0;
-        final corePaint = Paint()
-          ..color = Colors.white.withOpacity(0.95)
-          ..style = PaintingStyle.fill;
+        innerGlowPaint.color = particleColor.withOpacity(0.38 + activity * 0.30);
+        canvas.drawCircle(Offset(px, py), glowRadius * 0.85, innerGlowPaint);
+
+        // Inner bright particle core
         canvas.drawCircle(Offset(px, py), coreRadius, corePaint);
       }
     }
+
+    phaseController.prune(activeIds);
   }
 
   @override
-  bool shouldRepaint(covariant ConnectionTopologyPainter oldDelegate) {
-    return oldDelegate.highlightedIds != highlightedIds ||
-        oldDelegate.isDark != isDark ||
-        oldDelegate.layout != layout;
+  bool shouldRepaint(covariant ConnectionTopologyParticlesPainter oldDelegate) {
+    return oldDelegate.layout != layout;
   }
 }

@@ -469,4 +469,34 @@ func TestCNRegionForcesGoogleProxyAndAvoidsGeoIPInDNS(t *testing.T) {
 	if customIdx == -1 || googleIdx == -1 || customIdx >= googleIdx {
 		t.Fatalf("expected custom bypass rule (idx %d) before built-in Google proxy rule (idx %d)", customIdx, googleIdx)
 	}
+
+	// 4. Verify CN split-DNS rules are still emitted even when EnableDNSRouting is false
+	//    (protects existing users with stale enable-dns-routing=false in shared_preferences).
+	hOptionsStale := hOptions
+	hOptionsStale.DNSOptions.EnableDNSRouting = false
+	builtStale, err := BuildConfig(hOptionsStale, input)
+	if err != nil {
+		t.Fatalf("BuildConfig with EnableDNSRouting=false failed: %v", err)
+	}
+	hasGeositeCNDNS := false
+	hasType65Block := false
+	for _, r := range builtStale.DNS.Rules {
+		d := r.DefaultOptions
+		for _, rs := range d.RuleSet {
+			if rs == "geosite-cn" && d.Server == DNSDirectTag {
+				hasGeositeCNDNS = true
+			}
+		}
+		for _, qt := range d.QueryType {
+			if qt == option.DNSQueryType(65) && d.Server == DNSBlockTag {
+				hasType65Block = true
+			}
+		}
+	}
+	if !hasGeositeCNDNS {
+		t.Fatalf("expected geosite-cn -> dns-direct DNS rule even when EnableDNSRouting=false in CN region")
+	}
+	if !hasType65Block {
+		t.Fatalf("expected QueryType 65 block DNS rule even when EnableDNSRouting=false in CN region")
+	}
 }
