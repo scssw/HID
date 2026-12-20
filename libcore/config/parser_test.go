@@ -139,3 +139,103 @@ func TestBuildConfigTunNCSI(t *testing.T) {
 		t.Fatalf("expected Windows NCSI domains in generated config, got:\n%s", res)
 	}
 }
+
+func TestParseTsubasaLink(t *testing.T) {
+	link := "tsubasa://9NhKSr3EPyitX9F4VgCFwkfnb2BHtfbB@136.0.197.220:15300?obfs=tls#VPS-136"
+	out, err := ParseConfigContent(link, true, nil, false)
+	if err != nil {
+		t.Fatalf("ParseConfigContent failed: %v", err)
+	}
+
+	var parsed map[string]interface{}
+	if err := json.Unmarshal(out, &parsed); err != nil {
+		t.Fatalf("Failed to unmarshal output: %v", err)
+	}
+
+	outbounds, ok := parsed["outbounds"].([]interface{})
+	if !ok || len(outbounds) == 0 {
+		t.Fatalf("No outbounds in result: %s", string(out))
+	}
+
+	found := false
+	for _, o := range outbounds {
+		om, ok := o.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		if om["type"] == "tsubasa" {
+			found = true
+			if om["server"] != "136.0.197.220" {
+				t.Errorf("expected server 136.0.197.220, got %v", om["server"])
+			}
+			if om["server_port"] != float64(15300) {
+				t.Errorf("expected server_port 15300, got %v", om["server_port"])
+			}
+			if om["password"] != "9NhKSr3EPyitX9F4VgCFwkfnb2BHtfbB" {
+				t.Errorf("expected password preserved, got %v", om["password"])
+			}
+			if om["transport"] != "udp" {
+				t.Errorf("expected transport udp, got %v", om["transport"])
+			}
+			if om["obfs"] != true {
+				t.Errorf("expected obfs=true, got %v", om["obfs"])
+			}
+			if om["obfs_prefix"] != "tls" {
+				t.Errorf("expected obfs_prefix=tls, got %v", om["obfs_prefix"])
+			}
+			tag, _ := om["tag"].(string)
+			if !strings.Contains(tag, "VPS-136") {
+				t.Errorf("expected tag containing VPS-136, got %q", tag)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("tsubasa outbound not found in output: %s", string(out))
+	}
+
+	// Verify full Hiddify config generation (TUN + CN routing + DNS) succeeds
+	var opt option.Options
+	if err := opt.UnmarshalJSON(out); err != nil {
+		t.Fatalf("UnmarshalJSON failed: %v", err)
+	}
+	hOptions := *DefaultHiddifyOptions()
+	hOptions.Region = "cn"
+	hOptions.InboundOptions.EnableTun = true
+	hOptions.DNSOptions.EnableDNSRouting = true
+	res, err := BuildConfigJson(hOptions, opt)
+	if err != nil {
+		t.Fatalf("BuildConfigJson failed: %v", err)
+	}
+	if !strings.Contains(res, `"type": "tsubasa"`) || !strings.Contains(res, `"obfs_prefix": "tls"`) {
+		t.Fatalf("generated config missing tsubasa outbound:\n%s", res)
+	}
+}
+
+func TestParseTsubasaBase64AndVariants(t *testing.T) {
+	// Base64 of: tsubasa://9NhKSr3EPyitX9F4VgCFwkfnb2BHtfbB@136.0.197.220:15300?obfs=tls#VPS-136
+	b64 := "dHN1YmFzYTovLzlOaEtTcjNFUHlpdFg5RjRWZ0NGd2tmbmIyQkh0ZmJCQDEzNi4wLjE5Ny4yMjA6MTUzMDA/b2Jmcz10bHMjVlBTLTEzNg=="
+	out, err := ParseConfigContent(b64, true, nil, false)
+	if err != nil {
+		t.Fatalf("ParseConfigContent base64 failed: %v", err)
+	}
+	if !strings.Contains(string(out), `"type": "tsubasa"`) {
+		t.Fatalf("expected tsubasa in base64 output, got: %s", string(out))
+	}
+
+	// Multi-line subscription with tcp+sni, look=quic, via relay
+	multi := strings.Join([]string{
+		"tsubasa://pass1@example.com:443?transport=tcp&sni=example.com#TCP-Node",
+		"tsubasa://pass2@1.2.3.4:443?look=quic&sni=www.example.com#QUIC-Look",
+		"tsubasa://pass3@5.6.7.8:15300?obfs=tls&via=relaypass#Via-Node",
+	}, "\n")
+	out2, err := ParseConfigContent(multi, true, nil, false)
+	if err != nil {
+		t.Fatalf("ParseConfigContent variants failed: %v", err)
+	}
+	s := string(out2)
+	for _, want := range []string{`"transport": "tcp"`, `"look": "quic"`, `"via": "relaypass"`} {
+		if !strings.Contains(s, want) {
+			t.Errorf("expected %s in output:\n%s", want, s)
+		}
+	}
+}

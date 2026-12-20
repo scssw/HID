@@ -19,6 +19,7 @@ var configTypes = map[string]ParserFunc{
 	"vless://":     VlessSingbox,
 	"trojan://":    TrojanSingbox,
 	"anytls://":    AnytlsSingbox,
+	"tsubasa://":   TsubasaSingbox,
 	"svmess://":    VmessSingbox,
 	"svless://":    VlessSingbox,
 	"strojan://":   TrojanSingbox,
@@ -136,6 +137,8 @@ func GenerateConfigLite(input string, useXrayWhenPossible bool) (string, error) 
 				dialer = &configSingbox.ShadowsocksROptions.DialerOptions
 			case C.TypeAnyTLS:
 				dialer = &configSingbox.AnyTLSOptions.DialerOptions
+			case C.TypeTsubasa:
+				dialer = &configSingbox.TsubasaOptions.DialerOptions
 			default:
 				dialer = nil
 			}

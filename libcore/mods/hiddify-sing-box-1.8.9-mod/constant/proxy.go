@@ -26,6 +26,7 @@ const (
 	TypeCustom        = "custom"
 	TypeXray          = "xray"
 	TypeAnyTLS        = "anytls"
+	TypeTsubasa       = "tsubasa"
 	TypeInvalidConfig = "invalid"
 )
 
@@ -74,6 +75,8 @@ func ProxyDisplayName(proxyType string) string {
 		return "Hysteria2"
 	case TypeAnyTLS:
 		return "AnyTLS"
+	case TypeTsubasa:
+		return "Tsubasa"
 	case TypeSelector:
 		return "Selector"
 	case TypeURLTest:

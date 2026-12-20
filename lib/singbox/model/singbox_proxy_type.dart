@@ -18,6 +18,7 @@ enum ProxyType {
   tuic("TUIC"),
   hysteria2("Hysteria2"),
   anytls("AnyTLS"),
+  tsubasa("Tsubasa"),
 
   selector("Selector"),
   urltest("URLTest"),

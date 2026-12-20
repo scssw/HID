@@ -29,6 +29,7 @@ type _Outbound struct {
 	URLTestOptions      URLTestOutboundOptions      `json:"-"`
 	XrayOptions         XrayOutboundOptions         `json:"-"`
 	AnyTLSOptions       AnyTLSOutboundOptions       `json:"-"`
+	TsubasaOptions      TsubasaOutboundOptions      `json:"-"`
 	CustomOptions       map[string]interface{}      `json:"-"`
 }
 
@@ -79,6 +80,8 @@ func (h *Outbound) RawOptions() (any, error) {
 		rawOptionsPtr = &h.XrayOptions
 	case C.TypeAnyTLS:
 		rawOptionsPtr = &h.AnyTLSOptions
+	case C.TypeTsubasa:
+		rawOptionsPtr = &h.TsubasaOptions
 	case "":
 		return nil, E.New("missing outbound type")
 	default:

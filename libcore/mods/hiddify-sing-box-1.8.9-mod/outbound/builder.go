@@ -63,6 +63,8 @@ func New(ctx context.Context, router adapter.Router, logger log.ContextLogger, t
 		return NewXray2(ctx, router, logger, tag, options.XrayOptions)
 	case C.TypeAnyTLS:
 		return NewAnyTLS(ctx, router, logger, tag, options.AnyTLSOptions)
+	case C.TypeTsubasa:
+		return NewTsubasa(ctx, router, logger, tag, options.TsubasaOptions)
 	default:
 		return nil, E.New("unknown outbound type: ", options.Type)
 	}

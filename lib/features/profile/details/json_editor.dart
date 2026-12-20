@@ -121,6 +121,16 @@ const Map<String, Map<String, dynamic>> protocolSchemaValues = {
       "enabled": true,
     }
   },
+  "tsubasa": {
+    "type": "tsubasa",
+    "tag": "tsubasa-out",
+    "server": "127.0.0.1",
+    "server_port": 15300,
+    "password": "your_password",
+    "transport": "udp",
+    "obfs": true,
+    "obfs_prefix": "tls"
+  },
   "shadowsocks": {
     "type": "shadowsocks",
     "tag": "ss-out",
@@ -289,6 +299,7 @@ const Map<String, List<String>> possibleValues = {
     "hysteria",
     "hysteria2",
     "anytls",
+    "tsubasa",
     "tuic",
     "ssh",
     "shadowtls",

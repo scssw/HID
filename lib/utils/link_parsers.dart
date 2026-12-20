@@ -65,6 +65,7 @@ abstract class LinkParser {
         'phttp' || 'phttps' => fragment ?? ProxyType.http.label,
         'ssr' => parseSsrRemark(trimmedLine) ?? fragment ?? ProxyType.shadowsocksr.label,
         'anytls' => fragment ?? ProxyType.anytls.label,
+        'tsubasa' => fragment ?? ProxyType.tsubasa.label,
         _ => null,
       };
     }

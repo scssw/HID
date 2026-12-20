@@ -1,8 +1,8 @@
 module github.com/sagernet/sing-box
 
-go 1.21.4
+go 1.22.0
 
-toolchain go1.21.12
+toolchain go1.22.3
 
 require (
 	berty.tech/go-libtor v1.0.385
