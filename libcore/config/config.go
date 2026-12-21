@@ -25,6 +25,7 @@ const (
 	DNSRemoteTag       = "dns-remote"
 	DNSLocalTag        = "dns-local"
 	DNSDirectTag       = "dns-direct"
+	DNSECHTag          = "dns-ech"
 	DNSBlockTag        = "dns-block"
 	DNSFakeTag         = "dns-fake"
 	DNSTricksDirectTag = "dns-trick-direct"
@@ -106,7 +107,7 @@ func BuildConfig(opt HiddifyOptions, input option.Options) (*option.Options, err
 	return &options, nil
 }
 
-func addForceDirect(options *option.Options, opt *HiddifyOptions, directDNSDomains map[string]bool) {
+func addForceDirect(options *option.Options, opt *HiddifyOptions, directDNSDomains map[string]bool, echDNSDomains map[string]bool) {
 	remoteDNSAddress := opt.RemoteDnsAddress
 	if strings.Contains(remoteDNSAddress, "://") {
 		remoteDNSAddress = strings.SplitAfter(remoteDNSAddress, "://")[1]
@@ -116,27 +117,6 @@ func addForceDirect(options *option.Options, opt *HiddifyOptions, directDNSDomai
 		directDNSDomains[parsedUrl.Host] = true
 	}
 	if len(directDNSDomains) > 0 {
-		// trickDnsDomains := []string{}
-		// directDNSDomains = removeDuplicateStr(directDNSDomains)
-		// b, _ := batch.New(context.Background(), batch.WithConcurrencyNum[bool](10))
-		// for _, d := range directDNSDomains {
-		// 	b.Go(d, func() (bool, error) {
-		// 		return isBlockedDomain(d), nil
-		// 	})
-		// }
-		// b.Wait()
-		// for domain, isBlock := range b.Result() {
-		// 	if isBlock.Value {
-		// 		trickDnsDomains = append(trickDnsDomains, domain)
-		// 	}
-		// }
-
-		// trickDomains := strings.Join(trickDnsDomains, ",")
-		// trickRule := Rule{Domains: trickDomains, Outbound: OutboundBypassTag}
-		// trickDnsRule := trickRule.MakeDNSRule()
-		// trickDnsRule.Server = DNSTricksDirectTag
-		// options.DNS.Rules = append([]option.DNSRule{{Type: C.RuleTypeDefault, DefaultOptions: trickDnsRule}}, options.DNS.Rules...)
-
 		directDNSDomainskeys := make([]string, 0, len(directDNSDomains))
 		for key := range directDNSDomains {
 			directDNSDomainskeys = append(directDNSDomainskeys, key)
@@ -148,10 +128,86 @@ func addForceDirect(options *option.Options, opt *HiddifyOptions, directDNSDomai
 		dnsRule.Server = DNSDirectTag
 		options.DNS.Rules = append([]option.DNSRule{{Type: C.RuleTypeDefault, DefaultOptions: dnsRule}}, options.DNS.Rules...)
 	}
+	if len(echDNSDomains) > 0 {
+		// Resolve Type 65 (HTTPS) ECH config records for proxy outbounds via direct
+		// DoH to avoid (a) bootstrap deadlock through the proxy itself and (b) ISP/GFW
+		// UDP-53 stripping of HTTPS/ECH records.
+		echServerTag := DNSDirectTag
+		directAddrLower := strings.ToLower(strings.TrimSpace(opt.DirectDnsAddress))
+		if !strings.HasPrefix(directAddrLower, "https://") && !strings.HasPrefix(directAddrLower, "tls://") {
+			echDoHAddr := "https://1.1.1.1/dns-query"
+			if strings.EqualFold(opt.Region, "cn") {
+				echDoHAddr = "https://223.5.5.5/dns-query"
+			}
+			options.DNS.Servers = append(options.DNS.Servers, option.DNSServerOptions{
+				Tag:      DNSECHTag,
+				Address:  echDoHAddr,
+				Strategy: resolveDirectStrategy(opt),
+				Detour:   OutboundDirectTag,
+			})
+			echServerTag = DNSECHTag
+		}
+		echKeys := make([]string, 0, len(echDNSDomains))
+		for key := range echDNSDomains {
+			echKeys = append(echKeys, key)
+		}
+		echRule := option.DefaultDNSRule{
+			Domain:    echKeys,
+			QueryType: []option.DNSQueryType{option.DNSQueryType(65)},
+			Server:    echServerTag,
+		}
+		options.DNS.Rules = append([]option.DNSRule{{Type: C.RuleTypeDefault, DefaultOptions: echRule}}, options.DNS.Rules...)
+	}
+}
+
+func extractECHQueryDomain(out option.Outbound) string {
+	var tlsOpt *option.OutboundTLSOptions
+	var server string
+	switch out.Type {
+	case C.TypeVLESS:
+		tlsOpt = out.VLESSOptions.TLS
+		server = out.VLESSOptions.Server
+	case C.TypeVMess:
+		tlsOpt = out.VMessOptions.TLS
+		server = out.VMessOptions.Server
+	case C.TypeTrojan:
+		tlsOpt = out.TrojanOptions.TLS
+		server = out.TrojanOptions.Server
+	case C.TypeHysteria2:
+		tlsOpt = out.Hysteria2Options.TLS
+		server = out.Hysteria2Options.Server
+	case C.TypeHysteria:
+		tlsOpt = out.HysteriaOptions.TLS
+		server = out.HysteriaOptions.Server
+	case C.TypeTUIC:
+		tlsOpt = out.TUICOptions.TLS
+		server = out.TUICOptions.Server
+	case C.TypeHTTP:
+		tlsOpt = out.HTTPOptions.TLS
+		server = out.HTTPOptions.Server
+	case C.TypeAnyTLS:
+		tlsOpt = out.AnyTLSOptions.TLS
+		server = out.AnyTLSOptions.Server
+	}
+	if tlsOpt == nil || !tlsOpt.Enabled || tlsOpt.ECH == nil || !tlsOpt.ECH.Enabled {
+		return ""
+	}
+	if len(tlsOpt.ECH.Config) > 0 || tlsOpt.ECH.ConfigPath != "" {
+		return ""
+	}
+	target := strings.TrimSpace(tlsOpt.ServerName)
+	if target == "" {
+		target = strings.TrimSpace(server)
+	}
+	if target == "" || net.ParseIP(target) != nil {
+		return ""
+	}
+	return strings.ToLower(target)
 }
 
 func setOutbounds(options *option.Options, input *option.Options, opt *HiddifyOptions) error {
 	directDNSDomains := make(map[string]bool)
+	echDNSDomains := make(map[string]bool)
 	var outbounds []option.Outbound
 	var tags []string
 	OutboundMainProxyTag = OutboundSelectTag
@@ -198,6 +254,9 @@ func setOutbounds(options *option.Options, input *option.Options, opt *HiddifyOp
 
 		if serverDomain != "" {
 			directDNSDomains[serverDomain] = true
+		}
+		if echDomain := extractECHQueryDomain(*outbound); echDomain != "" {
+			echDNSDomains[echDomain] = true
 		}
 		out = *outbound
 
@@ -319,7 +378,7 @@ func setOutbounds(options *option.Options, input *option.Options, opt *HiddifyOp
 		}...,
 	)
 
-	addForceDirect(options, opt, directDNSDomains)
+	addForceDirect(options, opt, directDNSDomains, echDNSDomains)
 	return nil
 }
 
@@ -681,9 +740,11 @@ func setRoutingOptions(options *option.Options, opt *HiddifyOptions) {
 	// 	},
 	// },	}
 
-	// Block DNS queries for type 65 (HTTPS / SVCB) records to prevent browsers
-	// from attempting QUIC / HTTP3 over UDP 443 which triggers 3-second fallback timeouts.
+	// Block client/browser DNS queries for type 65 (HTTPS / SVCB) records to prevent
+	// browsers from attempting QUIC / HTTP3 over UDP 443. Scoped to client inbounds
+	// so sing-box's internal ECH config lookup (empty inbound) is never blocked.
 	dnsRules = append(dnsRules, option.DefaultDNSRule{
+		Inbound:   []string{InboundTUNTag, InboundMixedTag, InboundDNSTag},
 		QueryType: []option.DNSQueryType{option.DNSQueryType(65)},
 		Server:    DNSBlockTag,
 	})

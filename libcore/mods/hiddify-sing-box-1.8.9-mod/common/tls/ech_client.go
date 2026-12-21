@@ -102,7 +102,7 @@ func NewECHClient(ctx context.Context, serverAddress string, options option.Outb
 		tlsConfig.ServerName = "127.0.0.1"
 	} else {
 		if options.TLSTricks != nil && options.TLSTricks.MixedCaseSNI {
-			tlsConfig.ServerName = randomizeCase(tlsConfig.ServerName)
+			tlsConfig.ServerName = randomizeCase(serverName)
 		} else {
 			tlsConfig.ServerName = serverName
 		}
@@ -203,8 +203,16 @@ func NewECHClient(ctx context.Context, serverAddress string, options option.Outb
 	return &echClientConfig{&tlsConfig}, nil
 }
 
-func fetchECHClientConfig(ctx context.Context) func(_ context.Context, serverName string) ([]cftls.ECHConfig, error) {
-	return func(_ context.Context, serverName string) ([]cftls.ECHConfig, error) {
+func fetchECHClientConfig(ctx context.Context) func(reqCtx context.Context, serverName string) ([]cftls.ECHConfig, error) {
+	return func(reqCtx context.Context, serverName string) ([]cftls.ECHConfig, error) {
+		router := adapter.RouterFromContext(ctx)
+		if router == nil {
+			return nil, E.New("missing router in context for ECH DNS lookup")
+		}
+		exchangeCtx := ctx
+		if reqCtx != nil {
+			exchangeCtx = reqCtx
+		}
 		message := &mDNS.Msg{
 			MsgHdr: mDNS.MsgHdr{
 				RecursionDesired: true,
@@ -217,7 +225,7 @@ func fetchECHClientConfig(ctx context.Context) func(_ context.Context, serverNam
 				},
 			},
 		}
-		response, err := adapter.RouterFromContext(ctx).Exchange(ctx, message)
+		response, err := router.Exchange(exchangeCtx, message)
 		if err != nil {
 			return nil, err
 		}
@@ -237,7 +245,8 @@ func fetchECHClientConfig(ctx context.Context) func(_ context.Context, serverNam
 					}
 				}
 			default:
-				return nil, E.New("unknown resource record type: ", resource.Header().Rrtype)
+				// Skip intermediate records such as CNAME before HTTPS RR
+				continue
 			}
 		}
 		return nil, E.New("no ECH config found")

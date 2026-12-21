@@ -56,7 +56,7 @@ jobs:
           export MACOSX_DEPLOYMENT_TARGET=10.15
           export CGO_CFLAGS="-mmacosx-version-min=10.15"
           export CGO_LDFLAGS="-mmacosx-version-min=10.15"
-          TAGS="with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,with_grpc,with_dhcp,with_low_memory,with_conntrack"
+          TAGS="with_gvisor,with_quic,with_wireguard,with_ech,with_utls,with_clash_api,with_grpc,with_dhcp,with_low_memory,with_conntrack"
 
           if ! GOOS=darwin GOARCH=arm64 go build -v -trimpath -tags "$TAGS" -buildmode=c-shared -o bin/libcore.dylib ./custom 2>&1 | tee /tmp/arm64.log; then
             ERR_MSG=$(tail -n 25 /tmp/arm64.log | tr '\r\n' '  ')
@@ -182,6 +182,10 @@ jobs:
             - **macOS**: DMG (Universal: Apple Silicon & Intel)
 
             ### What's New:
+            - **Full TLS ECH (Encrypted Client Hello) Support (e.g. Cloudflare WS+TLS+ECH)**:
+              - Enabled `with_ech` build tag across Windows (`Makefile`), macOS (`.github/workflows/release.yml`), and Android builds
+              - Fixed missing router context (`adapter.ContextWithRouter`) in `box.New` and CNAME record handling in `common/tls/ech_client.go` so dynamic ECH DNS HTTPS (Type 65) lookups succeed reliably
+              - Scoped the browser QUIC-blocking `QueryType: 65` DNS rule to client inbounds (`tun-in`, `mixed-in`, `dns-in`) and routed outbound ECH `server_name` Type 65 lookups via dedicated direct DoH (`dns-ech`: `https://223.5.5.5/dns-query` in CN / `https://1.1.1.1/dns-query` outside CN), eliminating bootstrap deadlocks and UDP-53 stripping
             - **Domestic Site Speed, Split-DNS & Low-Overhead Performance Optimization**:
               - Always enforce split-DNS rules (`.cn`, `geosite-cn -> 223.5.5.5`, and `QueryType 65` HTTPS/SVCB filtering) whenever regional split-routing (`region != "other"`) is active, fixing domestic sites (such as Youdao Note & Douyin) stalling on overseas `1.1.1.1` CDN IPs/timeouts even for existing users with legacy `enable-dns-routing: false`
               - Moved `udp:443` QUIC block before regional direct rules and prioritized `geosite-cn` before `geoip-cn` for faster direct routing; switched Windows default TUN stack to `mixed` (kernel TCP + gVisor UDP) to slash CPU overhead on high-bandwidth streams

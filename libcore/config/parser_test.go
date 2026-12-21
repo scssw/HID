@@ -500,3 +500,97 @@ func TestCNRegionForcesGoogleProxyAndAvoidsGeoIPInDNS(t *testing.T) {
 		t.Fatalf("expected QueryType 65 block DNS rule even when EnableDNSRouting=false in CN region")
 	}
 }
+
+func TestECHOutboundDirectDoHAndInboundScopedType65Block(t *testing.T) {
+	rawSub := `{
+	  "outbounds": [
+	    {
+	      "type": "vless",
+	      "tag": "CF-ECH-WS",
+	      "server": "store.ubi.com",
+	      "server_port": 443,
+	      "uuid": "3dfc84e2-58ed-4f78-8010-a1888908f7d9",
+	      "packet_encoding": "xudp",
+	      "tls": {
+	        "enabled": true,
+	        "insecure": false,
+	        "server_name": "cfcol1.vltoday.uk",
+	        "ech": {
+	          "enabled": true
+	        }
+	      },
+	      "transport": {
+	        "type": "ws",
+	        "path": "/",
+	        "headers": {
+	          "Host": "cfcol1.vltoday.uk"
+	        }
+	      }
+	    }
+	  ]
+	}`
+
+	out, err := ParseConfigContent(rawSub, true, nil, false)
+	if err != nil {
+		t.Fatalf("ParseConfigContent failed: %v", err)
+	}
+	var input option.Options
+	if err := input.UnmarshalJSON(out); err != nil {
+		t.Fatalf("UnmarshalJSON failed: %v", err)
+	}
+
+	hOptions := *DefaultHiddifyOptions()
+	hOptions.Region = "cn"
+	hOptions.DNSOptions.DirectDnsAddress = "udp://223.5.5.5"
+	hOptions.DNSOptions.EnableDNSRouting = true
+
+	built, err := BuildConfig(hOptions, input)
+	if err != nil {
+		t.Fatalf("BuildConfig failed: %v", err)
+	}
+
+	// 1. Verify dns-ech server uses direct DoH (https://223.5.5.5/dns-query)
+	hasECHServer := false
+	for _, s := range built.DNS.Servers {
+		if s.Tag == DNSECHTag && s.Address == "https://223.5.5.5/dns-query" && s.Detour == OutboundDirectTag {
+			hasECHServer = true
+			break
+		}
+	}
+	if !hasECHServer {
+		t.Fatalf("expected direct DoH server %q for CN ECH lookup, got servers: %+v", DNSECHTag, built.DNS.Servers)
+	}
+
+	// 2. Verify top-priority DNS rule routes cfcol1.vltoday.uk Type 65 to dns-ech BEFORE any block rule
+	echRuleIdx := -1
+	type65BlockIdx := -1
+	for i, r := range built.DNS.Rules {
+		d := r.DefaultOptions
+		isType65 := false
+		for _, qt := range d.QueryType {
+			if qt == option.DNSQueryType(65) {
+				isType65 = true
+				break
+			}
+		}
+		if isType65 && d.Server == DNSECHTag {
+			for _, dom := range d.Domain {
+				if dom == "cfcol1.vltoday.uk" {
+					echRuleIdx = i
+				}
+			}
+		}
+		if isType65 && d.Server == DNSBlockTag {
+			type65BlockIdx = i
+			if len(d.Inbound) == 0 {
+				t.Fatalf("QueryType 65 block rule must be scoped to client inbounds so internal ECH lookup is not blocked")
+			}
+		}
+	}
+	if echRuleIdx == -1 {
+		t.Fatalf("expected ECH Type 65 DNS rule for cfcol1.vltoday.uk -> %s", DNSECHTag)
+	}
+	if type65BlockIdx == -1 || echRuleIdx >= type65BlockIdx {
+		t.Fatalf("expected ECH Type 65 rule (idx %d) before client Type 65 block rule (idx %d)", echRuleIdx, type65BlockIdx)
+	}
+}
