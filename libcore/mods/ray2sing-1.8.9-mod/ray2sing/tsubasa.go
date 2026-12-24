@@ -188,6 +188,31 @@ func TsubasaSingbox(tsubasaURL string) (*T.Outbound, error) {
 	if v := decoded["maxrate"]; v != "" {
 		opts.MaxRate = v
 	}
+	if v := decoded["reorderdepth"]; v != "" {
+		if n, perr := strconv.Atoi(v); perr == nil && n > 0 {
+			opts.ReorderDepth = n
+		}
+	}
+	if v := decoded["reorderhold"]; v != "" {
+		if dur, perr := T.ParseDuration(v); perr == nil {
+			opts.ReorderHold = dur
+		}
+	}
+	if v := decoded["connwindow"]; v != "" {
+		if sz, ok := parseTsubasaBytes(v); ok {
+			opts.ConnWindow = sz
+		}
+	}
+	if v := decoded["streamwindow"]; v != "" {
+		if sz, ok := parseTsubasaBytes(v); ok {
+			opts.StreamWindow = sz
+		}
+	}
+	if v := decoded["hop"]; v != "" {
+		if dur, perr := T.ParseDuration(v); perr == nil {
+			opts.Hop = dur
+		}
+	}
 
 	tag := u.Fragment
 	if tag == "" {
@@ -208,4 +233,29 @@ func parseTsubasaBool(v string) bool {
 	default:
 		return false
 	}
+}
+
+func parseTsubasaBytes(v string) (uint64, bool) {
+	s := strings.ToUpper(strings.TrimSpace(v))
+	if s == "" {
+		return 0, false
+	}
+	s = strings.TrimSuffix(s, "B")
+	mult := uint64(1)
+	switch {
+	case strings.HasSuffix(s, "K"):
+		mult = 1 << 10
+		s = strings.TrimSuffix(s, "K")
+	case strings.HasSuffix(s, "M"):
+		mult = 1 << 20
+		s = strings.TrimSuffix(s, "M")
+	case strings.HasSuffix(s, "G"):
+		mult = 1 << 30
+		s = strings.TrimSuffix(s, "G")
+	}
+	n, err := strconv.ParseUint(strings.TrimSpace(s), 10, 64)
+	if err != nil || n == 0 {
+		return 0, false
+	}
+	return n * mult, true
 }

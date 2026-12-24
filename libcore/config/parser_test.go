@@ -342,6 +342,51 @@ func TestParseTsubasa3xUIFormats(t *testing.T) {
 	}
 }
 
+func TestParseTsubasa310LinkFormats(t *testing.T) {
+	// tsubasa-tun 310.34 -link formats: dual-stack IPv4+IPv6, -multi network CIDR, ip=none, and 310.29+ tunables
+	uri := "tsubasa://peerpass@example.com:15300?ip=10.9.0.5/24,fd09::5/64&obfs=tls&reorder-depth=512&reorder-hold=60ms&conn-window=16M&hop=5m#Peer-310"
+	out, err := ParseConfigContent(uri, true, nil, false)
+	if err != nil {
+		t.Fatalf("ParseConfigContent failed: %v", err)
+	}
+	var opt option.Options
+	if err := opt.UnmarshalJSON(out); err != nil {
+		t.Fatalf("UnmarshalJSON failed: %v", err)
+	}
+	found := opt.Outbounds[0].TsubasaOptions
+	if found.TunAddress != "10.9.0.5/24,fd09::5/64" {
+		t.Errorf("expected dual-stack tun_address, got %q", found.TunAddress)
+	}
+	if found.ReorderDepth != 512 {
+		t.Errorf("expected reorder_depth=512, got %d", found.ReorderDepth)
+	}
+	if found.ConnWindow != 16<<20 {
+		t.Errorf("expected conn_window=16MiB, got %d", found.ConnWindow)
+	}
+	if found.Hop == 0 || found.ReorderHold == 0 {
+		t.Errorf("expected non-zero hop/reorder_hold, got hop=%v hold=%v", found.Hop, found.ReorderHold)
+	}
+
+	// -multi -link emits network address 10.9.0.0/24; stream-only peer uses ip=none
+	for _, u := range []string{
+		"tsubasa://multipass@1.2.3.4:15300?ip=10.9.0.0/24&obfs=tls#Multi",
+		"tsubasa://streampass@1.2.3.4:15300?ip=none&obfs=tls#StreamOnly",
+	} {
+		out2, err := ParseConfigContent(u, true, nil, false)
+		if err != nil {
+			t.Fatalf("ParseConfigContent(%q) failed: %v", u, err)
+		}
+		var o2 option.Options
+		if err := o2.UnmarshalJSON(out2); err != nil {
+			t.Fatalf("UnmarshalJSON(%q) failed: %v", u, err)
+		}
+		hOptions := *DefaultHiddifyOptions()
+		if _, err := BuildConfigJson(hOptions, o2); err != nil {
+			t.Fatalf("BuildConfigJson(%q) failed: %v", u, err)
+		}
+	}
+}
+
 func TestCNRegionForcesGoogleProxyAndAvoidsGeoIPInDNS(t *testing.T) {
 	vmessLink := "vmess://eyJ2IjoiMiIsInBzIjoidGVzdCIsImFkZCI6IjEuMS4xLjEiLCJwb3J0IjoiNDQzIiwiaWQiOiIwMDAwMDAwMC0wMDAwLTAwMDAtMDAwMC0wMDAwMDAwMDAwMDAiLCJhaWQiOiIwIiwibmV0IjoidGNwIiwidHlwZSI6Im5vbmUiLCJob3N0IjoiIiwicGF0aCI6IiIsInRscyI6InRscyJ9"
 	out, err := ParseConfigContent(vmessLink, true, nil, false)

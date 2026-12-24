@@ -8,14 +8,21 @@ import (
 // tunHub is stubbed out in sing-box builds (TUN server mode is not used).
 type tunHub struct{}
 
-func (*tunHub) run(context.Context) error              { return nil }
-func (*tunHub) register(netip.Addr, any, func([]byte)) {}
-func (*tunHub) unregister(netip.Addr, any)             {}
-func (*tunHub) writeToDevice([]byte) error             { return nil }
-func alsoCarried(context.Context, *tunHub, Config)     {}
+func (*tunHub) run(context.Context) error                                   { return nil }
+func (*tunHub) register(netip.Addr, any, func([]byte))                      {}
+func (*tunHub) reclaim(netip.Addr, any, func([]byte))                       {}
+func (*tunHub) unregister(netip.Addr, any)                                  {}
+func (*tunHub) fromClient(any, []byte, bool, func(string, ...any)) error    { return nil }
+func (*tunHub) holds(netip.Addr) bool                                       { return false }
+func alsoCarried(context.Context, *tunHub, Config)                          {}
 
-func (s *Server) registerHub(*serverSession, []byte) {}
-func (s *Server) route(*serverSession, netip.Addr)   {}
+func (s *Server) registerHub(*serverSession, []byte)            {}
+func (s *Server) route(*serverSession, netip.Addr)              {}
+func (s *Server) holds(*serverSession, []netip.Prefix, bool)    {}
+func (s *Server) deliverTo(*serverSession) func([]byte)         { return func([]byte) {} }
+func retake(said, held, word []netip.Addr, six bool) ([]netip.Addr, []netip.Addr, []netip.Addr) {
+	return said, held, nil
+}
 
 // hasAddr reports whether list already holds ip.
 func hasAddr(list []netip.Addr, ip netip.Addr) bool {

@@ -182,6 +182,12 @@ jobs:
             - **macOS**: DMG (Universal: Apple Silicon & Intel)
 
             ### What's New:
+            - **Tsubasa 310.34+ (Wire Protocol v2) Upgrade & Performance Boost**:
+              - Upgraded bundled `tsubasa` core to `v1.310.35-main` (wire protocol v2, compatible with `tsubasa-tun 310.34` and `yamabiko 310.34`; note: v2 requires both client and server on `310.x`)
+              - Added VAES / AVX-512 AES-256-GCM encryption, AVX-512 / GFNI / AVX2 / SSSE3 / ARM64 NEON / Apple Silicon AMX FEC acceleration with recovery matrix reuse, piggybacked control signaling, unified rate control with Careful Resume, Linux `UDP_GRO` batch receive, and smarter `transport=auto` switching
+              - Added full `tsubasa-tun -link` support (dual-stack `ip=10.9.0.5/24,fd09::5/64`, `-multi` network CIDR, `ip=none` stream-only peers) and `310.29+` tunables (`reorder_depth`, `reorder_hold`, `conn_window`, `stream_window`, `hop`) while preserving full 3x-ui URI compatibility
+            - **Android Release APK Signing Fix (V1 + V2 + V3)**:
+              - Bundled a consistent release keystore (`android/app/hiddify-release.jks`) as fallback when `ANDROID_KEYSTORE_BASE64` secret is unset, enabled V1 + V2 + V3 APK signing schemes, and added CI `apksigner verify` validation to resolve "安装包没有签名文件" parse errors on strict Android/OEM installers
             - **Full TLS ECH (Encrypted Client Hello) Support (e.g. Cloudflare WS+TLS+ECH)**:
               - Enabled `with_ech` build tag across Windows (`Makefile`), macOS (`.github/workflows/release.yml`), and Android builds
               - Fixed missing router context (`adapter.ContextWithRouter`) in `box.New` and CNAME record handling in `common/tls/ech_client.go` so dynamic ECH DNS HTTPS (Type 65) lookups succeed reliably

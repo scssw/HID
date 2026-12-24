@@ -14,12 +14,16 @@ import (
 	"github.com/sagernet/sing-box/option"
 	thkdf "github.com/sagernet/sing-box/transport/tsubasa/compat/hkdf"
 	tmlkem "github.com/sagernet/sing-box/transport/tsubasa/compat/mlkem"
+	tcrypto "github.com/sagernet/sing-box/transport/tsubasa/crypto"
 	trelay "github.com/sagernet/sing-box/transport/tsubasa/relay"
 	tsizing "github.com/sagernet/sing-box/transport/tsubasa/sizing"
 	M "github.com/sagernet/sing/common/metadata"
 )
 
 func TestTsubasaCompatMLKEMAndHKDF(t *testing.T) {
+	if tcrypto.Version != 2 || tcrypto.MinVersion != 2 {
+		t.Fatalf("expected wire protocol v2 (310.x), got Version=%d MinVersion=%d", tcrypto.Version, tcrypto.MinVersion)
+	}
 	// RFC 5869 Test Case 1 (SHA-256)
 	ikm, _ := hex.DecodeString("0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b")
 	salt, _ := hex.DecodeString("000102030405060708090a0b0c")
@@ -180,17 +184,12 @@ func TestTsubasaOutboundEndToEndUDPStreamsAndDatagrams(t *testing.T) {
 		ObfsPrefix: "tls",
 		Streams:    true,
 		Reorder:    true,
+		Dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, network, addr)
+		},
 	}
 	dummyUp, _ := net.ResolveUDPAddr("udp", "127.0.0.1:1")
 	srv := trelay.NewServer(srvUDP, dummyUp, srvCfg)
-	srv.SetTestDialers(
-		func(ctx context.Context, addr string) (net.Conn, error) {
-			return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", addr)
-		},
-		func(ctx context.Context, addr string) (net.Conn, error) {
-			return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "udp", addr)
-		},
-	)
 	srvCtx, srvCancel := context.WithCancel(context.Background())
 	defer srvCancel()
 	go func() { _ = srv.Run(srvCtx) }()
@@ -378,15 +377,11 @@ func TestTsubasaOutbound3xUIObfsPlainAutoAndLookQUIC(t *testing.T) {
 			defer srvUDP.Close()
 
 			dummyUp, _ := net.ResolveUDPAddr("udp", "127.0.0.1:1")
-			srv := trelay.NewServer(srvUDP, dummyUp, tc.srvCfg)
-			srv.SetTestDialers(
-				func(ctx context.Context, addr string) (net.Conn, error) {
-					return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", addr)
-				},
-				func(ctx context.Context, addr string) (net.Conn, error) {
-					return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "udp", addr)
-				},
-			)
+			srvCfg := tc.srvCfg
+			srvCfg.Dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+				return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, network, addr)
+			}
+			srv := trelay.NewServer(srvUDP, dummyUp, srvCfg)
 			srvCtx, srvCancel := context.WithCancel(context.Background())
 			defer srvCancel()
 			go func() { _ = srv.Run(srvCtx) }()

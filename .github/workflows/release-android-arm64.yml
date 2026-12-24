@@ -133,9 +133,9 @@ jobs:
           keyAlias=$ANDROID_KEY_ALIAS
           storeFile=release-keystore.jks
           EOF
-            echo "Release keystore configured."
+            echo "Release keystore configured from secrets."
           else
-            echo "No ANDROID_KEYSTORE_BASE64 secret found; using fallback signing config."
+            echo "No ANDROID_KEYSTORE_BASE64 secret found; using bundled release keystore (android/app/hiddify-release.jks)."
           fi
 
       - name: Build Android ARM64 APK
@@ -149,6 +149,8 @@ jobs:
             --build-number="${{ steps.version.outputs.build_number }}"
           mkdir -p dist
           cp build/app/outputs/flutter-apk/app-release.apk \
+            "dist/Hiddify-v${{ steps.version.outputs.version }}-android-arm64.apk"
+          "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools/34.0.0/apksigner" verify --verbose --print-certs \
             "dist/Hiddify-v${{ steps.version.outputs.version }}-android-arm64.apk"
           ls -lh dist/
 

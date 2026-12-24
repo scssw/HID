@@ -67,14 +67,24 @@ android {
         }
     }
 
-    if (hasKeyStore) {
-        signingConfigs {
-            release {
+    def defaultReleaseKeystore = file('hiddify-release.jks')
+
+    signingConfigs {
+        release {
+            if (hasKeyStore) {
                 keyAlias keystoreProperties['keyAlias']
                 keyPassword keystoreProperties['keyPassword']
                 storeFile file(keystoreProperties['storeFile'])
                 storePassword keystoreProperties['storePassword']
+            } else if (defaultReleaseKeystore.exists()) {
+                keyAlias 'hiddify'
+                keyPassword 'hiddify-release'
+                storeFile defaultReleaseKeystore
+                storePassword 'hiddify-release'
             }
+            enableV1Signing true
+            enableV2Signing true
+            enableV3Signing true
         }
     }
 
@@ -83,7 +93,7 @@ android {
             minifyEnabled false
             shrinkResources false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
-            if (hasKeyStore) {
+            if (hasKeyStore || defaultReleaseKeystore.exists()) {
                 signingConfig signingConfigs.release
             } else {
                 signingConfig signingConfigs.debug

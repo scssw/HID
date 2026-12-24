@@ -19,5 +19,10 @@ type TsubasaOutboundOptions struct {
 	CC             bool        `json:"cc,omitempty"`
 	DisableStreams bool        `json:"disable_streams,omitempty"`
 	MaxRate        string      `json:"max_rate,omitempty"`
+	ReorderDepth   int         `json:"reorder_depth,omitempty"`
+	ReorderHold    Duration    `json:"reorder_hold,omitempty"`
+	ConnWindow     uint64      `json:"conn_window,omitempty"`
+	StreamWindow   uint64      `json:"stream_window,omitempty"`
+	Hop            Duration    `json:"hop,omitempty"`
 	Network        NetworkList `json:"network,omitempty"`
 }

@@ -170,6 +170,7 @@ type Tsubasa struct {
 	mtu        int
 	tunMTU     int
 	tunAddr    netip.Addr
+	inner      []netip.Prefix
 	paths      int
 	keepalive  time.Duration
 	maxRate    int64
@@ -262,20 +263,9 @@ func NewTsubasa(ctx context.Context, router adapter.Router, logger log.ContextLo
 		_, tunMTU = trelay.CarriedSizes(mtu)
 	}
 
-	tunAddrStr := strings.TrimSpace(options.TunAddress)
-	if tunAddrStr == "" {
-		tunAddrStr = tsubasaDefaultTunAddr
-	}
-	var tunAddr netip.Addr
-	if pfx, err := netip.ParsePrefix(tunAddrStr); err == nil {
-		tunAddr = pfx.Addr()
-	} else if addr, err := netip.ParseAddr(tunAddrStr); err == nil {
-		tunAddr = addr
-	} else {
-		return nil, E.Cause(err, "tsubasa: invalid tun_address")
-	}
-	if !tunAddr.Is4() {
-		return nil, E.New("tsubasa: tun_address must be IPv4")
+	tunAddr, inner, err := parseTsubasaInnerAddrs(options.TunAddress)
+	if err != nil {
+		return nil, err
 	}
 
 	paths := options.Paths
@@ -316,10 +306,61 @@ func NewTsubasa(ctx context.Context, router adapter.Router, logger log.ContextLo
 		mtu:        mtu,
 		tunMTU:     tunMTU,
 		tunAddr:    tunAddr,
+		inner:      inner,
 		paths:      paths,
 		keepalive:  keepalive,
 		maxRate:    maxRate,
 	}, nil
+}
+
+// parseTsubasaInnerAddrs parses comma-separated IPv4/IPv6 addresses or CIDRs
+// (including "none", dual-stack "10.9.0.5/24,fd09::5/64", or a -multi network
+// prefix like "10.9.0.0/24") into the fallback IPv4 address for gVisor and the
+// inner prefix list advertised to a tsubasa 310+ multi-client server.
+func parseTsubasaInnerAddrs(raw string) (netip.Addr, []netip.Prefix, error) {
+	fallback := netip.MustParsePrefix(tsubasaDefaultTunAddr).Addr()
+	raw = strings.TrimSpace(raw)
+	if raw == "" || strings.EqualFold(raw, "none") {
+		return fallback, nil, nil
+	}
+	var inner []netip.Prefix
+	var v4 netip.Addr
+	for _, part := range strings.Split(raw, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" || strings.EqualFold(part, "none") {
+			continue
+		}
+		var pfx netip.Prefix
+		if p, err := netip.ParsePrefix(part); err == nil {
+			addr := p.Addr().Unmap()
+			bits := p.Bits()
+			// tsubasa-tun -multi -link emits the network address (e.g. 10.9.0.0/24)
+			// expecting the client to pick a host address inside the subnet.
+			if addr.Is4() && bits <= 30 && addr == p.Masked().Addr() {
+				addr = addr.Next().Next() // .2 (server usually holds .1)
+			} else if addr.Is6() && bits <= 126 && addr == p.Masked().Addr() {
+				addr = addr.Next().Next()
+			}
+			pfx = netip.PrefixFrom(addr, bits)
+		} else if a, err := netip.ParseAddr(part); err == nil {
+			a = a.Unmap()
+			if a.Is4() {
+				pfx = netip.PrefixFrom(a, 24)
+			} else {
+				pfx = netip.PrefixFrom(a, 64)
+			}
+		} else {
+			return netip.Addr{}, nil, E.Cause(err, "tsubasa: invalid tun_address: ", part)
+		}
+		inner = append(inner, pfx)
+		if !v4.IsValid() && pfx.Addr().Is4() {
+			v4 = pfx.Addr()
+		}
+	}
+	if !v4.IsValid() {
+		v4 = fallback
+	}
+	return v4, inner, nil
 }
 
 func (h *Tsubasa) relayTransport() string {
@@ -380,9 +421,15 @@ func (h *Tsubasa) buildRelayConfig(sessCtx context.Context) (trelay.Config, stri
 		Obfs:             h.obfs,
 		ObfsPrefix:       h.obfsPrefix,
 		Look:             h.look,
+		Inner:            h.inner,
 		Reorder:          true,
+		ReorderDepth:     h.options.ReorderDepth,
+		ReorderHold:      time.Duration(h.options.ReorderHold),
 		Paths:            h.paths,
+		Hop:              time.Duration(h.options.Hop),
 		Transport:        h.relayTransport(),
+		ConnWindow:       h.options.ConnWindow,
+		StreamWindow:     h.options.StreamWindow,
 		StreamSendBuffer: tsubasaDefaultSendBuffer,
 		DialUDP: func(addr *net.UDPAddr) (net.Conn, error) {
 			return h.dialer.DialContext(sessCtx, N.NetworkUDP, M.SocksaddrFromNet(addr))
