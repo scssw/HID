@@ -511,7 +511,7 @@ abstract class ConfigOptions {
         clashApiPort: ref.watch(clashApiPort),
         enableTun: mode == ServiceMode.tun && (!Platform.isMacOS || _isElevatedOnMac()),
         enableTunService: mode == ServiceMode.tun && Platform.isMacOS && !_isElevatedOnMac(),
-        setSystemProxy: mode == ServiceMode.systemProxy,
+        setSystemProxy: mode == ServiceMode.systemProxy || mode == ServiceMode.aiMode,
         bypassLan: ref.watch(bypassLan),
         allowConnectionFromLan: ref.watch(allowConnectionFromLan),
         enableFakeDns: ref.watch(enableFakeDns),

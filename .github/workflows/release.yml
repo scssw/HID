@@ -182,6 +182,10 @@ jobs:
             - **macOS**: DMG (Universal: Apple Silicon & Intel)
 
             ### What's New:
+            - **AI Mode (`AI模式`) Alongside System Proxy (Windows & macOS, No TUN Required)**:
+              - Added `AI模式` next to `系统代理` in Quick Settings, System Tray service mode menu, and Config Options (`系统代理 | AI模式 | TUN模式`)
+              - Automatically enables System Proxy (`127.0.0.1:<mixedPort>`) together with user environment variables (`HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` / `NO_PROXY` via native Win32 Registry + `WM_SETTINGCHANGE` on Windows, and `launchctl setenv` + managed `~/.zshrc` block on macOS), Antigravity IDE `settings.json` proxy injection, and Git global HTTPS proxy so Codex, Antigravity, Claude, PowerShell, and macOS Terminal (`zsh` / `git` / `curl`) route HTTPS traffic without TUN
+              - Automatically cleans up all injected environment variables, Antigravity proxy settings, shell profile blocks, and Git proxy config when switching away, disconnecting, or quitting
             - **Single-Node IPv6 Auto-Failover (`[IPV6焚决已备]`) & Default IPv6 Routing**:
               - Enabled IPv6 routing (`IPv6Mode.enable`) by default while keeping IPv4 as the default connection mode
               - Added automatic local IPv6 + single-node remote IPv6 (AAAA) detection across VLESS, Tsubasa, Hysteria2, SSR (automatically appending `6` to the first subdomain label, e.g. `uscn2.ssrr.today` -> `uscn26.ssrr.today`), and other single-node protocols (multi-node subscriptions are skipped)

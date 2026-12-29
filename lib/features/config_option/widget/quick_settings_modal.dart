@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:gap/gap.dart';
@@ -17,6 +19,8 @@ class QuickSettingsModal extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider);
+    final selectedMode = ref.watch(ConfigOptions.serviceMode);
+    final mixedPort = ref.watch(ConfigOptions.mixedPort);
 
     return SingleChildScrollView(
       child: Column(
@@ -36,7 +40,7 @@ class QuickSettingsModal extends HookConsumerWidget {
                     ),
                   )
                   .toList(),
-              selected: {ref.watch(ConfigOptions.serviceMode)},
+              selected: {selectedMode},
               onSelectionChanged: (newSet) async {
                 final newMode = newSet.first;
                 if (PlatformUtils.isDesktop && newMode == ServiceMode.tun) {
@@ -53,6 +57,18 @@ class QuickSettingsModal extends HookConsumerWidget {
               },
             ),
           ),
+          if (selectedMode == ServiceMode.aiMode)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Text(
+                Platform.isMacOS
+                    ? 'AI模式 (http://127.0.0.1:$mixedPort)：免 TUN 自动同步系统代理、launchctl / zsh 环境变量、Antigravity 与 Git，让 Codex / 反重力 / Claude / 终端走 HTTPS 代理'
+                    : 'AI模式 (http://127.0.0.1:$mixedPort)：免 TUN 自动同步系统代理、用户环境变量、Antigravity 与 Git，让 Codex / 反重力 / Claude / PowerShell 走 HTTPS 代理',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+              ),
+            ),
           const Gap(8),
           GestureDetector(
             onLongPress: () {

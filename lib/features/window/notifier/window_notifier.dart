@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:hiddify/features/config_option/notifier/ai_proxy_notifier.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/system_tray/notifier/system_tray_notifier.dart';
 import 'package:hiddify/utils/utils.dart';
@@ -47,6 +48,11 @@ class WindowNotifier extends _$WindowNotifier with AppLogger {
   }
 
   Future<void> quit() async {
+    await ref.read(aiProxyControllerProvider.notifier).cleanupOnQuit().timeout(const Duration(seconds: 2)).catchError(
+      (e) {
+        loggy.warning("error cleaning up AI proxy on quit", e);
+      },
+    );
     await ref.read(connectionNotifierProvider.notifier).abortConnection().timeout(const Duration(seconds: 2)).catchError(
       (e) {
         loggy.warning("error aborting connection on quit", e);

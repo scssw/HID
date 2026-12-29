@@ -8,6 +8,7 @@ import 'package:hiddify/utils/platform_utils.dart';
 enum ServiceMode {
   proxy("proxy"),
   systemProxy("system-proxy"),
+  aiMode("ai-mode"),
   tun("vpn");
 
   const ServiceMode(this.key);
@@ -20,7 +21,7 @@ enum ServiceMode {
   /// supported service mode based on platform, use this instead of [values] in UI
   static List<ServiceMode> get choices {
     if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
-      return [systemProxy, tun];
+      return [systemProxy, aiMode, tun];
     }
     // mobile
     return [tun];
@@ -31,6 +32,7 @@ enum ServiceMode {
   String present(TranslationsEn t) => switch (this) {
         proxy => t.config.serviceModes.proxy,
         systemProxy => t.config.serviceModes.systemProxy,
+        aiMode => t.$meta.locale.languageCode == 'zh' ? 'AI模式' : 'AI Mode',
         tun =>
           "${t.config.serviceModes.tun}${isExperimental ? " (${t.settings.experimental})" : ""}",
       };
@@ -38,6 +40,7 @@ enum ServiceMode {
   String presentShort(TranslationsEn t) => switch (this) {
         proxy => t.config.shortServiceModes.proxy,
         systemProxy => t.config.shortServiceModes.systemProxy,
+        aiMode => t.$meta.locale.languageCode == 'zh' ? 'AI模式' : 'AI Mode',
         tun => t.config.shortServiceModes.tun,
       };
 }
