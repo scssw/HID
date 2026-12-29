@@ -13,6 +13,7 @@ import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/connection/widget/experimental_feature_notice.dart';
 import 'package:hiddify/features/connection/widget/missing_privilege_dialog.dart';
+import 'package:hiddify/features/home/widget/ipv6/ipv6_failover_banner.dart';
 import 'package:hiddify/features/home/widget/topology/connection_topology_card.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_delay_indicator.dart';
@@ -219,6 +220,21 @@ class DesktopHomeBody extends HookConsumerWidget {
                   ),
                 ),
               ),
+
+            // 4.5. IPv6 Failover Status Card (top-left below node box, hidden when topology is expanded)
+            Positioned(
+              left: 16,
+              top: 6,
+              child: AnimatedOpacity(
+                duration: const Duration(milliseconds: 300),
+                curve: Curves.easeInOut,
+                opacity: showInBottomRight ? 0.0 : 1.0,
+                child: IgnorePointer(
+                  ignoring: showInBottomRight,
+                  child: const Ipv6FailoverBanner(),
+                ),
+              ),
+            ),
 
             // 5. Connection Button (Transforms from Center 148px to Bottom-Right 60-64px)
             AnimatedAlign(

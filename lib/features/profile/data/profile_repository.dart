@@ -143,9 +143,19 @@ class ProfileRepositoryImpl with ExceptionHandler, InfraLogger implements Profil
         final existingProfile = await profileDataSource.getByUrl(url).then((value) => value?.toEntity());
         if (existingProfile case RemoteProfileEntity()) {
           loggy.info("profile with same url already exists, updating");
-          final baseProfile = markAsActive ? existingProfile.copyWith(active: true) : existingProfile;
+          final subRemark = extractRemarkFromSubUrl(url);
+          final shouldFixRawName = subRemark != null &&
+              subRemark.isNotEmpty &&
+              (existingProfile.name == url ||
+                  existingProfile.name == url.split("/").last ||
+                  existingProfile.name.startsWith("sub?"));
+          final baseProfile = existingProfile.copyWith(
+            active: markAsActive || existingProfile.active,
+            name: shouldFixRawName ? subRemark : existingProfile.name,
+          );
           return updateSubscription(
             baseProfile,
+            patchBaseProfile: shouldFixRawName,
             cancelToken: cancelToken,
           ).run();
         }

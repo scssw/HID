@@ -30,14 +30,35 @@ abstract class ProfileParser {
       }
     }
     if (headers['content-disposition'] case [final contentDispositionHeader] when name.isEmpty) {
-      final regExp = RegExp('filename="([^"]*)"');
-      final match = regExp.firstMatch(contentDispositionHeader);
-      if (match != null && match.groupCount >= 1) {
-        name = match.group(1) ?? '';
+      final utf8Match = RegExp(r"filename\*=UTF-8''([^;\s]+)", caseSensitive: false)
+          .firstMatch(contentDispositionHeader);
+      if (utf8Match != null && utf8Match.groupCount >= 1) {
+        try {
+          name = Uri.decodeComponent(utf8Match.group(1) ?? '').trim();
+        } catch (_) {
+          name = (utf8Match.group(1) ?? '').trim();
+        }
+      }
+      if (name.isEmpty) {
+        final regExp = RegExp('filename="([^"]*)"');
+        final match = regExp.firstMatch(contentDispositionHeader);
+        if (match != null && match.groupCount >= 1) {
+          name = (match.group(1) ?? '').trim();
+        }
       }
     }
-    if (Uri.parse(url).fragment case final fragment when name.isEmpty) {
-      name = fragment;
+    if (Uri.tryParse(url)?.fragment case final fragment? when name.isEmpty && fragment.isNotEmpty) {
+      try {
+        name = Uri.decodeComponent(fragment).trim();
+      } catch (_) {
+        name = fragment.trim();
+      }
+    }
+    if (name.isEmpty) {
+      final subRemark = extractRemarkFromSubUrl(url);
+      if (subRemark != null && subRemark.isNotEmpty) {
+        name = subRemark;
+      }
     }
     if (url.split("/").lastOrNull case final part? when name.isEmpty) {
       final pattern = RegExp(r"\.(json|yaml|yml|txt)[\s\S]*");

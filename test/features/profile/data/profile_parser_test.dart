@@ -101,6 +101,40 @@ void main() {
           );
         },
       );
+
+      test(
+        "Should extract SSR remark from Clash subconverter URL",
+        () {
+          const ssrClashUrl =
+              "https://cla.ssrr.today/sub?target=cla&url=ssr%3A%2F%2FdXNjbjIuc3Nyci50b2RheTo3NTczOmF1dGhfY2hhaW5fYTpub25lOnBsYWluOllXMDFjbGhELz9yZW1hcmtzPVZWTkRUakk2TnpVM015MHhMakk1";
+          final profile = ProfileParser.parse(ssrClashUrl, {});
+
+          expect(profile.name, equals("USCN2:7573-1.29"));
+          expect(profile.url, equals(ssrClashUrl));
+        },
+      );
+
+      test(
+        "Should extract fragment remark from non-SSR Clash subconverter URL",
+        () {
+          const subUrl =
+              "https://cla.ssrr.today/sub?target=cla&url=vless%3A%2F%2Fuuid%40example.com%3A443%23My%20Node";
+          final profile = ProfileParser.parse(subUrl, {});
+
+          expect(profile.name, equals("My Node"));
+        },
+      );
+
+      test(
+        "Should preserve single-node subscription trailing name",
+        () {
+          const subUrl =
+              "https://jo.ssrr.today:2096/sub/22658f/JO:2612261819-1.26";
+          final profile = ProfileParser.parse(subUrl, {});
+
+          expect(profile.name, equals("JO:2612261819-1.26"));
+        },
+      );
     },
   );
 }

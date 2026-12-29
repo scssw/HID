@@ -36,7 +36,7 @@ abstract class LinkParser {
     final uri = Uri.parse(link.trim());
     return (
       url: uri.toString(),
-      name: uri.queryParameters['name'] ?? '',
+      name: uri.queryParameters['name'] ?? extractRemarkFromSubUrl(uri.toString()) ?? '',
     );
   }
 
@@ -116,7 +116,8 @@ String safeDecodeBase64(String str) {
 
 String? safeBase64DecodeNullable(String str) {
   try {
-    var normalized = str.trim().replaceAll('-', '+').replaceAll('_', '/');
+    var normalized =
+        str.trim().replaceAll(' ', '+').replaceAll('-', '+').replaceAll('_', '/');
     while (normalized.length % 4 != 0) {
       normalized += '=';
     }
@@ -199,6 +200,63 @@ String? parseVmessRemark(String raw) {
       }
     }
     return fragment;
+  } catch (_) {}
+  return null;
+}
+
+/// Extracts a human-readable remark from a subscription converter URL such as
+/// `https://cla.ssrr.today/sub?target=cla&url=ssr%3A%2F%2F...`.
+String? extractRemarkFromSubUrl(String rawUrl) {
+  try {
+    final uri = Uri.tryParse(rawUrl.trim());
+    if (uri == null) return null;
+
+    final explicitName = uri.queryParameters['name']?.trim();
+    if (explicitName != null && explicitName.isNotEmpty) {
+      return explicitName;
+    }
+
+    final rawEmbedded = uri.queryParameters['url']?.trim();
+    if (rawEmbedded == null || rawEmbedded.isEmpty) return null;
+
+    // Handle double-encoded query parameter values (e.g. ssr%3A%2F%2F...)
+    var embedded = rawEmbedded;
+    if (!embedded.contains('://') && embedded.contains('%')) {
+      try {
+        embedded = Uri.decodeComponent(embedded).trim();
+      } catch (_) {}
+    }
+
+    final candidates = embedded
+        .split(RegExp(r'[\|\r\n]+'))
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty);
+
+    for (final candidate in candidates) {
+      final lower = candidate.toLowerCase();
+      if (lower.startsWith('ssr://')) {
+        final remark = parseSsrRemark(candidate);
+        if (remark != null && remark.isNotEmpty) return remark;
+      } else if (lower.startsWith('vmess://')) {
+        final remark = parseVmessRemark(candidate);
+        if (remark != null && remark.isNotEmpty) return remark;
+      } else {
+        final candidateUri = Uri.tryParse(candidate);
+        if (candidateUri != null &&
+            candidateUri.hasFragment &&
+            candidateUri.fragment.trim().isNotEmpty) {
+          try {
+            final decoded = Uri.decodeComponent(
+              candidateUri.fragment.split('&&detour')[0],
+            ).trim();
+            if (decoded.isNotEmpty) return decoded;
+          } catch (_) {
+            final rawFrag = candidateUri.fragment.split('&&detour')[0].trim();
+            if (rawFrag.isNotEmpty) return rawFrag;
+          }
+        }
+      }
+    }
   } catch (_) {}
   return null;
 }

@@ -265,23 +265,46 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
             return right(unit);
           }),
         );
+        await $(setup());
         await $(applyConfigOption(options, testUrl));
+        final configPath = profilePathResolver.file(fileName).path;
         return await $(
-          singbox
-              .restart(
-                profilePathResolver.file(fileName).path,
-                profileName,
-                disableMemoryLimit,
-              )
-              .mapLeft((err) {
-                final errLower = err.toLowerCase();
-                if (errLower.contains("operation not permitted") ||
-                    errLower.contains("permission denied") ||
-                    errLower.contains("configure tun interface")) {
-                  return const MissingPrivilege();
-                }
-                return UnexpectedConnectionFailure(err);
-              }),
+          TaskEither(() async {
+            final restartResult = await singbox
+                .restart(
+                  configPath,
+                  profileName,
+                  disableMemoryLimit,
+                )
+                .run();
+            if (restartResult.isRight()) {
+              return restartResult;
+            }
+            final restartErr = restartResult.getLeft().getOrElse(() => "");
+            final lowerErr = restartErr.toLowerCase();
+            if (lowerErr.contains("instance not started") ||
+                lowerErr.contains("instance not found")) {
+              loggy.warning(
+                "singbox restart reported [$restartErr], falling back to start",
+              );
+              return singbox
+                  .start(
+                    configPath,
+                    profileName,
+                    disableMemoryLimit,
+                  )
+                  .run();
+            }
+            return restartResult;
+          }).mapLeft((err) {
+            final errLower = err.toLowerCase();
+            if (errLower.contains("operation not permitted") ||
+                errLower.contains("permission denied") ||
+                errLower.contains("configure tun interface")) {
+              return const MissingPrivilege();
+            }
+            return UnexpectedConnectionFailure(err);
+          }),
         );
       },
     ).handleExceptions(UnexpectedConnectionFailure.new);

@@ -182,6 +182,14 @@ jobs:
             - **macOS**: DMG (Universal: Apple Silicon & Intel)
 
             ### What's New:
+            - **Single-Node IPv6 Auto-Failover (`[IPV6焚决已备]`) & Default IPv6 Routing**:
+              - Enabled IPv6 routing (`IPv6Mode.enable`) by default while keeping IPv4 as the default connection mode
+              - Added automatic local IPv6 + single-node remote IPv6 (AAAA) detection across VLESS, Tsubasa, Hysteria2, SSR (automatically appending `6` to the first subdomain label, e.g. `uscn2.ssrr.today` -> `uscn26.ssrr.today`), and other single-node protocols (multi-node subscriptions are skipped)
+              - Added a hover/tap expandable `[IPV6焚决已备]` card under the home node selector (matching the node card style, automatically hidden when Connection Topology is expanded) supporting one-click IPv4/IPv6 switching via `remoteDnsDomainStrategy = ipv6_only` and automatic IPv6 failover on IPv4 outage (turning orange-yellow when IPv4 is unreachable and respecting manual IPv4 override)
+            - **SSR Clash Subconverter Remark Extraction & Stability Fixes**:
+              - Extracted human-readable SSR/protocol remarks from Clash subconverter subscription URLs (e.g. `sub?target=cla&url=ssr://...`) instead of showing the raw URL as the profile name
+              - Fixed concurrent `reconnect()` race condition causing `error while Closing the comand server.` / `127.0.0.1:8964` port bind errors when toggling options while connected, with `instance not started` fallback recovery
+              - Removed unused WARP toggle from Quick Settings
             - **Tsubasa 310.34+ (Wire Protocol v2) Upgrade & Performance Boost**:
               - Upgraded bundled `tsubasa` core to `v1.310.35-main` (wire protocol v2, compatible with `tsubasa-tun 310.34` and `yamabiko 310.34`; note: v2 requires both client and server on `310.x`)
               - Added VAES / AVX-512 AES-256-GCM encryption, AVX-512 / GFNI / AVX2 / SSSE3 / ARM64 NEON / Apple Silicon AMX FEC acceleration with recovery matrix reuse, piggybacked control signaling, unified rate control with Careful Resume, Linux `UDP_GRO` batch receive, and smarter `transport=auto` switching

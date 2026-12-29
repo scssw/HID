@@ -62,6 +62,7 @@ class ConnectionNotifier extends _$ConnectionNotifier with AppLogger {
   }
 
   ConnectionRepository get _connectionRepo => ref.read(connectionRepositoryProvider);
+  bool _isReconnecting = false;
 
   Future<void> mayConnect() async {
     if (state case AsyncData(:final value)) {
@@ -91,24 +92,33 @@ class ConnectionNotifier extends _$ConnectionNotifier with AppLogger {
   }
 
   Future<void> reconnect(ProfileEntity? profile) async {
+    if (_isReconnecting) {
+      loggy.debug("reconnect already in progress, skipping duplicate request");
+      return;
+    }
     if (state case AsyncData(:final value) when value == const Connected()) {
       if (profile == null) {
         loggy.info("no active profile, disconnecting");
         return _disconnect();
       }
-      loggy.info("active profile changed, reconnecting");
-      await ref.read(Preferences.startedByUser.notifier).update(true);
-      await _connectionRepo
-          .reconnect(
-        profile.id,
-        profile.name,
-        ref.read(Preferences.disableMemoryLimit),
-        profile.testUrl,
-      )
-          .mapLeft((err) {
-        loggy.warning("error reconnecting", err);
-        state = AsyncError(err, StackTrace.current);
-      }).run();
+      _isReconnecting = true;
+      try {
+        loggy.info("active profile changed, reconnecting");
+        await ref.read(Preferences.startedByUser.notifier).update(true);
+        await _connectionRepo
+            .reconnect(
+          profile.id,
+          profile.name,
+          ref.read(Preferences.disableMemoryLimit),
+          profile.testUrl,
+        )
+            .mapLeft((err) {
+          loggy.warning("error reconnecting", err);
+          state = AsyncError(err, StackTrace.current);
+        }).run();
+      } finally {
+        _isReconnecting = false;
+      }
     }
   }
 
