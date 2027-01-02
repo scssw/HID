@@ -2,6 +2,7 @@ package ray2sing
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/url"
@@ -60,7 +61,7 @@ func getTLSOptions(decoded map[string]string) T.OutboundTLSOptionsContainer {
 	}
 
 	if alpn, ok := decoded["alpn"]; ok && alpn != "" {
-		if net, _ := getOneOf(decoded, "type", "net"); net == "httpupgrade" || net == "ws" || net == "grpc" || net == "h2" {
+		if net, _ := getOneOf(decoded, "type", "net"); net == "httpupgrade" || net == "ws" || net == "grpc" || net == "h2" || net == "xhttp" || net == "splithttp" {
 			// tlsOptions.ALPN = []string{"http/1.1"}
 		} else {
 			tlsOptions.ALPN = strings.Split(alpn, ",")
@@ -234,6 +235,49 @@ func getTransportOptions(decoded map[string]string) (*option.V2RayTransportOptio
 	case "quic":
 		decoded["alpn"] = "h3"
 		transportOptions.Type = C.V2RayTransportTypeQUIC
+	case "xhttp", "splithttp":
+		transportOptions.Type = C.V2RayTransportTypeXHTTP
+		xhttpPath := path
+		if xhttpPath == "" {
+			xhttpPath = "/"
+		}
+		xhttpMode := decoded["mode"]
+		if xhttpMode == "" {
+			xhttpMode = "auto"
+		}
+		xhttpOpts := option.V2RayXHTTPOptions{
+			Host: host,
+			Path: xhttpPath,
+			Mode: xhttpMode,
+		}
+		if extraRaw := strings.TrimSpace(decoded["extra"]); extraRaw != "" {
+			var extra map[string]any
+			if err := json.Unmarshal([]byte(extraRaw), &extra); err == nil {
+				if v, ok := extra["xPaddingBytes"].(string); ok && v != "" {
+					xhttpOpts.XPaddingBytes = v
+				} else if v, ok := extra["xPaddingBytes"].(float64); ok && v > 0 {
+					xhttpOpts.XPaddingBytes = strconv.Itoa(int(v))
+				}
+				if v, ok := extra["noGRPCHeader"].(bool); ok {
+					xhttpOpts.NoGRPCHeader = v
+				}
+				if v, ok := extra["scMaxEachPostBytes"].(float64); ok && v > 0 {
+					xhttpOpts.ScMaxEachPostBytes = int(v)
+				}
+				if rawHeaders, ok := extra["headers"].(map[string]any); ok && len(rawHeaders) > 0 {
+					hdrs := make(option.HTTPHeader, len(rawHeaders))
+					for hk, hv := range rawHeaders {
+						if s, ok := hv.(string); ok {
+							hdrs[hk] = option.Listable[string]{s}
+						}
+					}
+					if len(hdrs) > 0 {
+						xhttpOpts.Headers = hdrs
+					}
+				}
+			}
+		}
+		transportOptions.XHTTPOptions = xhttpOpts
 	default:
 		return nil, E.New("unknown transport type: " + net)
 	}

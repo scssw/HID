@@ -188,8 +188,9 @@ func getStreamSettingsXray(decoded map[string]string) (map[string]any, error) {
 	case "quic":
 		res[net+"Settings"] = getquic(decoded)
 		decoded["alpn"] = "h3"
-	case "splithttp":
-		res[net+"Settings"] = getsplithttp(decoded)
+	case "splithttp", "xhttp":
+		res["network"] = "splithttp"
+		res["splithttpSettings"] = getsplithttp(decoded)
 	case "h2":
 		res[net+"Settings"] = geth2(decoded)
 		decoded["alpn"] = "h2"

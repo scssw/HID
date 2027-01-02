@@ -639,3 +639,36 @@ func TestECHOutboundDirectDoHAndInboundScopedType65Block(t *testing.T) {
 		t.Fatalf("expected ECH Type 65 rule (idx %d) before client Type 65 block rule (idx %d)", echRuleIdx, type65BlockIdx)
 	}
 }
+
+func TestParseVlessXhttpReality(t *testing.T) {
+	uri := "vless://20c5b950-54cb-4e96-8875-91090bb242b4@lax1.vltoday.uk:22802?type=xhttp&encryption=none&path=%2F154j&host=lax1.vltoday.uk&mode=auto&security=reality&pbk=KK0EJYWGolH8tWDi_cxptquExGCPdv5d17FBLUCONBA&fp=chrome&sni=www.intel.com&sid=be8758f6f2&spx=%2F#LAX1%3A22802-2.2"
+	out, err := ParseConfigContent(uri, true, nil, false)
+	if err != nil {
+		t.Fatalf("ParseConfigContent failed: %v", err)
+	}
+	var opt option.Options
+	if err := opt.UnmarshalJSON(out); err != nil {
+		t.Fatalf("UnmarshalJSON failed: %v", err)
+	}
+	if len(opt.Outbounds) == 0 {
+		t.Fatalf("expected at least 1 outbound")
+	}
+	vless := opt.Outbounds[0].VLESSOptions
+	if vless.Server != "lax1.vltoday.uk" || vless.ServerPort != 22802 {
+		t.Fatalf("unexpected server: %s:%d", vless.Server, vless.ServerPort)
+	}
+	if vless.Transport == nil || vless.Transport.Type != "xhttp" {
+		t.Fatalf("expected xhttp transport, got %+v", vless.Transport)
+	}
+	xhttp := vless.Transport.XHTTPOptions
+	if xhttp.Host != "lax1.vltoday.uk" || xhttp.Path != "/154j" || xhttp.Mode != "auto" {
+		t.Fatalf("unexpected xhttp options: %+v", xhttp)
+	}
+	if vless.TLS == nil || vless.TLS.Reality == nil || !vless.TLS.Reality.Enabled {
+		t.Fatalf("expected reality enabled, got %+v", vless.TLS)
+	}
+	hOptions := *DefaultHiddifyOptions()
+	if _, err := BuildConfigJson(hOptions, opt); err != nil {
+		t.Fatalf("BuildConfigJson failed: %v", err)
+	}
+}

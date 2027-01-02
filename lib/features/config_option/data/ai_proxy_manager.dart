@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:ffi/ffi.dart';
 import 'package:hiddify/utils/custom_loggers.dart';
@@ -117,163 +118,89 @@ class DefaultAiProxyManager with InfraLogger implements AiProxyManager {
   @override
   Future<void> enable({required int port, String host = '127.0.0.1'}) async {
     final httpUrl = 'http://$host:$port';
+    final envVars = buildAiProxyEnvVars(port, host: host);
     loggy.info('enabling AI proxy mode -> $httpUrl');
 
+    final tasks = <Future<void>>[
+      _configureAntigravitySettings(enable: true, proxyUrl: httpUrl),
+      _configureGitGlobalProxy(enable: true, proxyUrl: httpUrl),
+    ];
+
     if (Platform.isWindows) {
-      _setWindowsUserEnvVars(buildAiProxyEnvVars(port, host: host));
+      tasks.add(_setWindowsUserEnvVarsAsync(envVars));
     } else if (Platform.isMacOS) {
-      final envVars = buildAiProxyEnvVars(port, host: host);
-      await _setMacOsLaunchctlEnvVars(envVars);
-      await _configureUnixShellProfiles(enable: true, envVars: envVars);
+      tasks.add(_setMacOsLaunchctlEnvVars(envVars));
+      tasks.add(_configureUnixShellProfiles(enable: true, envVars: envVars));
     } else if (Platform.isLinux) {
-      await _configureUnixShellProfiles(
-        enable: true,
-        envVars: buildAiProxyEnvVars(port, host: host),
-      );
+      tasks.add(_configureUnixShellProfiles(enable: true, envVars: envVars));
     }
 
-    await _configureAntigravitySettings(enable: true, proxyUrl: httpUrl);
-    await _configureGitGlobalProxy(enable: true, proxyUrl: httpUrl);
+    await Future.wait(tasks);
   }
 
   @override
   Future<void> disable() async {
     loggy.info('disabling AI proxy mode');
 
+    final tasks = <Future<void>>[
+      _configureAntigravitySettings(enable: false),
+      _configureGitGlobalProxy(enable: false),
+    ];
+
     if (Platform.isWindows) {
-      _clearWindowsUserEnvVars();
+      tasks.add(_clearWindowsUserEnvVarsAsync());
     } else if (Platform.isMacOS) {
-      await _clearMacOsLaunchctlEnvVars();
-      await _configureUnixShellProfiles(enable: false);
+      tasks.add(_clearMacOsLaunchctlEnvVars());
+      tasks.add(_configureUnixShellProfiles(enable: false));
     } else if (Platform.isLinux) {
-      await _configureUnixShellProfiles(enable: false);
+      tasks.add(_configureUnixShellProfiles(enable: false));
     }
 
-    await _configureAntigravitySettings(enable: false);
-    await _configureGitGlobalProxy(enable: false);
+    await Future.wait(tasks);
   }
 
-  void _setWindowsUserEnvVars(Map<String, String> vars) {
-    final phKey = calloc<HKEY>();
-    final subKey = 'Environment'.toNativeUtf16();
+  Future<void> _setWindowsUserEnvVarsAsync(Map<String, String> vars) async {
     try {
-      final openStatus = RegOpenKeyEx(
-        HKEY_CURRENT_USER,
-        subKey,
-        0,
-        REG_SAM_FLAGS.KEY_SET_VALUE | REG_SAM_FLAGS.KEY_QUERY_VALUE,
-        phKey,
-      );
-      if (openStatus != WIN32_ERROR.ERROR_SUCCESS) {
-        loggy.warning('RegOpenKeyEx(HKCU\\Environment) failed: $openStatus');
-        return;
+      final err = await Isolate.run(() => _writeWindowsUserEnvVarsSync(vars));
+      if (err != null) {
+        loggy.warning(err);
       }
-
-      final hKey = phKey.value;
-      try {
-        for (final entry in vars.entries) {
-          final namePtr = entry.key.toNativeUtf16();
-          final valPtr = entry.value.toNativeUtf16();
-          try {
-            // Byte length including UTF-16 null terminator
-            final byteLen = (entry.value.length + 1) * 2;
-            RegSetValueEx(
-              hKey,
-              namePtr,
-              0,
-              REG_VALUE_TYPE.REG_SZ,
-              valPtr.cast<Uint8>(),
-              byteLen,
-            );
-          } finally {
-            calloc.free(namePtr);
-            calloc.free(valPtr);
-          }
-        }
-      } finally {
-        RegCloseKey(hKey);
-      }
-
-      _broadcastWindowsEnvChange();
     } catch (e, st) {
       loggy.warning('failed setting Windows user proxy env vars', e, st);
-    } finally {
-      calloc.free(subKey);
-      calloc.free(phKey);
     }
   }
 
-  void _clearWindowsUserEnvVars() {
-    final phKey = calloc<HKEY>();
-    final subKey = 'Environment'.toNativeUtf16();
+  Future<void> _clearWindowsUserEnvVarsAsync() async {
     try {
-      final openStatus = RegOpenKeyEx(
-        HKEY_CURRENT_USER,
-        subKey,
-        0,
-        REG_SAM_FLAGS.KEY_SET_VALUE,
-        phKey,
+      final err = await Isolate.run(
+        () => _clearWindowsUserEnvVarsSync(_aiProxyEnvKeys),
       );
-      if (openStatus != WIN32_ERROR.ERROR_SUCCESS) {
-        return;
+      if (err != null) {
+        loggy.warning(err);
       }
-
-      final hKey = phKey.value;
-      try {
-        for (final key in _aiProxyEnvKeys) {
-          final namePtr = key.toNativeUtf16();
-          try {
-            RegDeleteValue(hKey, namePtr);
-          } finally {
-            calloc.free(namePtr);
-          }
-        }
-      } finally {
-        RegCloseKey(hKey);
-      }
-
-      _broadcastWindowsEnvChange();
     } catch (e, st) {
       loggy.warning('failed clearing Windows user proxy env vars', e, st);
-    } finally {
-      calloc.free(subKey);
-      calloc.free(phKey);
-    }
-  }
-
-  void _broadcastWindowsEnvChange() {
-    final lParam = 'Environment'.toNativeUtf16();
-    final result = calloc<IntPtr>();
-    try {
-      SendMessageTimeout(
-        HWND_BROADCAST,
-        WM_SETTINGCHANGE,
-        0,
-        lParam.address,
-        SEND_MESSAGE_TIMEOUT_FLAGS.SMTO_ABORTIFHUNG,
-        2000,
-        result,
-      );
-    } finally {
-      calloc.free(lParam);
-      calloc.free(result);
     }
   }
 
   Future<void> _setMacOsLaunchctlEnvVars(Map<String, String> vars) async {
-    for (final entry in vars.entries) {
-      try {
-        await Process.run('launchctl', ['setenv', entry.key, entry.value]);
-      } catch (_) {}
-    }
+    await Future.wait(
+      vars.entries.map((entry) async {
+        try {
+          await Process.run('launchctl', ['setenv', entry.key, entry.value]);
+        } catch (_) {}
+      }),
+    );
   }
 
   Future<void> _clearMacOsLaunchctlEnvVars() async {
-    for (final key in _aiProxyEnvKeys) {
-      try {
-        await Process.run('launchctl', ['unsetenv', key]);
-      } catch (_) {}
-    }
+    await Future.wait(
+      _aiProxyEnvKeys.map((key) async {
+        try {
+          await Process.run('launchctl', ['unsetenv', key]);
+        } catch (_) {}
+      }),
+    );
   }
 
   Future<void> _configureUnixShellProfiles({
@@ -355,7 +282,9 @@ class DefaultAiProxyManager with InfraLogger implements AiProxyManager {
         enable: enable,
         proxyUrl: proxyUrl,
       );
-      await file.writeAsString(updated);
+      if (updated != (existing ?? '')) {
+        await file.writeAsString(updated);
+      }
     } catch (e, st) {
       loggy.warning('failed updating Antigravity settings.json', e, st);
     }
@@ -367,27 +296,124 @@ class DefaultAiProxyManager with InfraLogger implements AiProxyManager {
   }) async {
     try {
       if (enable && proxyUrl != null && proxyUrl.isNotEmpty) {
-        await Process.run(
-          'git',
-          ['config', '--global', 'http.proxy', proxyUrl],
-        );
-        await Process.run(
-          'git',
-          ['config', '--global', 'https.proxy', proxyUrl],
-        );
+        await Future.wait([
+          Process.run('git', ['config', '--global', 'http.proxy', proxyUrl]),
+          Process.run('git', ['config', '--global', 'https.proxy', proxyUrl]),
+        ]);
       } else {
-        await Process.run(
-          'git',
-          ['config', '--global', '--unset-all', 'http.proxy'],
-        );
-        await Process.run(
-          'git',
-          ['config', '--global', '--unset-all', 'https.proxy'],
-        );
+        await Future.wait([
+          Process.run('git', ['config', '--global', '--unset-all', 'http.proxy']),
+          Process.run('git', ['config', '--global', '--unset-all', 'https.proxy']),
+        ]);
       }
     } catch (e) {
       // Git may not be installed on every machine; fail silently.
       loggy.debug('git global proxy update skipped: $e');
     }
+  }
+}
+
+/// Executed inside a background [Isolate.run] so Win32 `SendMessageTimeout`
+/// broadcast never blocks Flutter's UI thread.
+String? _writeWindowsUserEnvVarsSync(Map<String, String> vars) {
+  final phKey = calloc<HKEY>();
+  final subKey = 'Environment'.toNativeUtf16();
+  try {
+    final openStatus = RegOpenKeyEx(
+      HKEY_CURRENT_USER,
+      subKey,
+      0,
+      REG_SAM_FLAGS.KEY_SET_VALUE | REG_SAM_FLAGS.KEY_QUERY_VALUE,
+      phKey,
+    );
+    if (openStatus != WIN32_ERROR.ERROR_SUCCESS) {
+      return 'RegOpenKeyEx(HKCU\\Environment) failed: $openStatus';
+    }
+
+    final hKey = phKey.value;
+    try {
+      for (final entry in vars.entries) {
+        final namePtr = entry.key.toNativeUtf16();
+        final valPtr = entry.value.toNativeUtf16();
+        try {
+          final byteLen = (entry.value.length + 1) * 2;
+          RegSetValueEx(
+            hKey,
+            namePtr,
+            0,
+            REG_VALUE_TYPE.REG_SZ,
+            valPtr.cast<Uint8>(),
+            byteLen,
+          );
+        } finally {
+          calloc.free(namePtr);
+          calloc.free(valPtr);
+        }
+      }
+    } finally {
+      RegCloseKey(hKey);
+    }
+
+    _broadcastWindowsEnvChangeSync();
+    return null;
+  } finally {
+    calloc.free(subKey);
+    calloc.free(phKey);
+  }
+}
+
+String? _clearWindowsUserEnvVarsSync(List<String> keys) {
+  final phKey = calloc<HKEY>();
+  final subKey = 'Environment'.toNativeUtf16();
+  try {
+    final openStatus = RegOpenKeyEx(
+      HKEY_CURRENT_USER,
+      subKey,
+      0,
+      REG_SAM_FLAGS.KEY_SET_VALUE,
+      phKey,
+    );
+    if (openStatus != WIN32_ERROR.ERROR_SUCCESS) {
+      return null;
+    }
+
+    final hKey = phKey.value;
+    try {
+      for (final key in keys) {
+        final namePtr = key.toNativeUtf16();
+        try {
+          RegDeleteValue(hKey, namePtr);
+        } finally {
+          calloc.free(namePtr);
+        }
+      }
+    } finally {
+      RegCloseKey(hKey);
+    }
+
+    _broadcastWindowsEnvChangeSync();
+    return null;
+  } finally {
+    calloc.free(subKey);
+    calloc.free(phKey);
+  }
+}
+
+void _broadcastWindowsEnvChangeSync() {
+  final lParam = 'Environment'.toNativeUtf16();
+  final result = calloc<IntPtr>();
+  try {
+    SendMessageTimeout(
+      HWND_BROADCAST,
+      WM_SETTINGCHANGE,
+      0,
+      lParam.address,
+      SEND_MESSAGE_TIMEOUT_FLAGS.SMTO_ABORTIFHUNG,
+      200,
+      result,
+    );
+  } finally {
+    calloc.free(lParam);
+    calloc.free(result);
   }
 }

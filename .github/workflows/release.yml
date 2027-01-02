@@ -182,6 +182,13 @@ jobs:
             - **macOS**: DMG (Universal: Apple Silicon & Intel)
 
             ### What's New:
+            - **Native XHTTP (SplitHTTP) + Reality Transport Support (`type=xhttp`)**:
+              - Implemented native sing-box `v2rayxhttp` client transport supporting `mode=auto` (full-duplex HTTP/2 `stream-one` over TLS/Reality with `x_padding` & automatic `packet-up` fallback), `stream-one`, `stream-up`, and `packet-up` across VLESS, VMess, and Trojan
+              - Added `type=xhttp` / `splithttp` link & `extra` JSON parsing in `ray2sing` (including `path`, `host`, `mode`, `xPaddingBytes`, `scMaxEachPostBytes`, and custom headers)
+            - **AI Mode Zero-Freeze Optimization & Simplified Chinese Closing Settings**:
+              - Moved Windows Registry (`HKCU\Environment`) and `WM_SETTINGCHANGE` broadcast into a background Dart `Isolate` with reduced 200ms timeout and parallelized Git/Antigravity/macOS shell profile updates
+              - Added transient reconnect debouncing (3s grace period) in AI Mode so adding/switching nodes or reconnecting no longer freezes the UI for 4–5 seconds
+              - Added Simplified Chinese translations for Settings → `关闭时的操作` (`每次询问` / `隐藏到托盘` / `退出程序`)
             - **AI Mode (`AI模式`) Alongside System Proxy (Windows & macOS, No TUN Required)**:
               - Added `AI模式` next to `系统代理` in Quick Settings, System Tray service mode menu, and Config Options (`系统代理 | AI模式 | TUN模式`)
               - Automatically enables System Proxy (`127.0.0.1:<mixedPort>`) together with user environment variables (`HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` / `NO_PROXY` via native Win32 Registry + `WM_SETTINGCHANGE` on Windows, and `launchctl setenv` + managed `~/.zshrc` block on macOS), Antigravity IDE `settings.json` proxy injection, and Git global HTTPS proxy so Codex, Antigravity, Claude, PowerShell, and macOS Terminal (`zsh` / `git` / `curl`) route HTTPS traffic without TUN
