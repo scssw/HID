@@ -182,6 +182,10 @@ jobs:
             - **macOS**: DMG (Universal: Apple Silicon & Intel)
 
             ### What's New:
+            - **XHTTP High-Throughput Pool Optimization & Config Editor Fix**:
+              - Replaced single shared HTTP/2 connection with a pooled multi-connection `h2ConnPool` (up to 24 independent TCP + Reality + HTTP/2 connections with idle 0-RTT reuse) to eliminate TCP HoL blocking and single-window throttling on high-latency links
+              - Decoupled HTTP/2 stream contexts from short dial contexts (`context.WithCancel(c.ctx)`), added 256 KiB async `bufferedPipe` replacing lockstep `io.Pipe()`, fixed premature-close races in `xhttpConn`, set `Content-Type: application/grpc` (unless `noGRPCHeader`), `DisableCompression: true`, `MaxReadFrameSize: 64 KiB`, and keep-alive pings (`ReadIdleTimeout: 30s`)
+              - Added `xhttp` option and default template to Config Editor's `transport.type` dropdown
             - **Native XHTTP (SplitHTTP) + Reality Transport Support (`type=xhttp`)**:
               - Implemented native sing-box `v2rayxhttp` client transport supporting `mode=auto` (full-duplex HTTP/2 `stream-one` over TLS/Reality with `x_padding` & automatic `packet-up` fallback), `stream-one`, `stream-up`, and `packet-up` across VLESS, VMess, and Trojan
               - Added `type=xhttp` / `splithttp` link & `extra` JSON parsing in `ray2sing` (including `path`, `host`, `mode`, `xPaddingBytes`, `scMaxEachPostBytes`, and custom headers)

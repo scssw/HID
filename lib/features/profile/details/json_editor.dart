@@ -274,6 +274,9 @@ const Map<String, Map<String, Map<String, dynamic>>> exampleSchemaValues = {
     "httpupgrade": {
       "transport": {"type": "httpupgrade", "host": "", "path": "", "headers": {}}
     },
+    "xhttp": {
+      "transport": {"type": "xhttp", "host": "", "path": "/", "mode": "auto", "headers": {}}
+    },
   }
 };
 
@@ -288,7 +291,7 @@ const Map<String, List<String>> possibleValues = {
   "config.outbounds.tls.max_version": <String>["", "1.0", "1.1", "1.2", "1.3"],
   "config.outbounds.tls.utls.fingerprint": <String>["", "chrome", "chrome_psk", "chrome_psk_shuffle", "chrome_padding_psk_shuffle", "chrome_pq", "chrome_pq_psk", "firefox", "edge", "safari", "360", "qq", "ios", "android", "random", "randomized"],
   "config.outbounds.packet_encoding": <String>["", "(none)", "xudp", "packetaddr"],
-  "config.outbounds.transport.type": <String>["", "http", "ws", "grpc", "quic", "httpupgrade"],
+  "config.outbounds.transport.type": <String>["", "http", "ws", "grpc", "quic", "httpupgrade", "xhttp"],
   "config.outbounds.type": <String>[
     "vless",
     "vmess",

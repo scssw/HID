@@ -22,11 +22,11 @@ apply_standard_settings(${BINARY_NAME})
 
 # Keep the Windows executable resource version aligned with the app release.
 # This also avoids stale Flutter-generated CMake cache values in local builds.
-set(FLUTTER_VERSION "5.2.31+50231")
+set(FLUTTER_VERSION "5.2.32+50232")
 set(FLUTTER_VERSION_MAJOR 5)
 set(FLUTTER_VERSION_MINOR 2)
-set(FLUTTER_VERSION_PATCH 31)
-set(FLUTTER_VERSION_BUILD 50231)
+set(FLUTTER_VERSION_PATCH 32)
+set(FLUTTER_VERSION_BUILD 50232)
 
 # Add preprocessor definitions for the build version.
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION=\"${FLUTTER_VERSION}\"")
